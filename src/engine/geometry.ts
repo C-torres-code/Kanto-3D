@@ -1,0 +1,384 @@
+import type { BackBoard, Board, CabinetModule, Edges, HardwareCount, Part, PartRole, Settings, Warning } from './types';
+
+export const SLIDE_LENGTHS = [250, 300, 350, 400, 450, 500, 550];
+export const SLIDE_CLEARANCE = 13; // por lado
+const SHELF_SETBACK = 20; // estantes móviles retirados del frente
+const TRAVESANO = 100; // ancho de travesaños
+const INNER_DRAWER_SLOT = 180; // alto de cada cajón interno detrás de puertas
+const INNER_DRAWER_SETBACK = 25; // cajones internos retirados para que cierre la puerta
+const SLIDING_OVERLAP = 30; // traslape entre hojas corredizas
+
+const E = (l1 = false, l2 = false, a1 = false, a2 = false): Edges => ({ l1, l2, a1, a2 });
+const ALL = E(true, true, true, true);
+
+export function hingesForDoor(height: number): number {
+  if (height <= 900) return 2;
+  if (height <= 1600) return 3;
+  if (height <= 2000) return 4;
+  return 5;
+}
+
+/** Pistones (gatos hidráulicos) para una puerta que abre hacia arriba */
+export function pistonsForDoor(width: number): number {
+  return width > 450 ? 2 : 1;
+}
+
+/** Reparte un espacio entre valores fijos y 'auto'. */
+export function distribute(values: (number | 'auto')[], available: number): number[] {
+  const fixed = values.reduce<number>((s, v) => s + (v === 'auto' ? 0 : v), 0);
+  const autos = values.filter((v) => v === 'auto').length;
+  if (autos === 0) {
+    // sin 'auto': el último absorbe la diferencia
+    const out = values.map((v) => v as number);
+    if (out.length) out[out.length - 1] += available - fixed;
+    return out;
+  }
+  const each = (available - fixed) / autos;
+  return values.map((v) => (v === 'auto' ? each : v));
+}
+
+/** Corta un tramo largo en piezas que quepan en la hoja, uniendo de preferencia en los puntos dados (divisores) */
+export function splitSpan(start: number, end: number, joints: number[], maxLen: number): [number, number][] {
+  const out: [number, number][] = [];
+  let s = start;
+  const pts = joints.filter((j) => j > start && j < end).sort((a, b) => a - b);
+  while (end - s > maxLen + 0.01) {
+    const fit = pts.filter((j) => j > s + 1 && j - s <= maxLen);
+    const cut = fit.length ? fit[fit.length - 1] : s + maxLen;
+    out.push([s, cut]);
+    s = cut;
+  }
+  out.push([s, end]);
+  return out;
+}
+
+export interface ModuleBuild {
+  parts: Part[];
+  hardware: HardwareCount;
+  warnings: Warning[];
+}
+
+export function emptyHardware(): HardwareCount {
+  return { hinges: 0, slidePairs: 0, slideLengths: {}, handles: 0, shelfSupports: 0, screws: 0, legs: 0, glassArea: 0, rails: 0, gasPistons: 0, slidingDoors: 0, slidingRail: 0 };
+}
+
+/** Luz entre el borde superior del mueble y los frentes */
+export function frontTopGap(m: CabinetModule, settings: Settings): number {
+  if (typeof m.topGap === 'number') return Math.max(0, m.topGap);
+  return m.extras?.countertop ? (settings.counterTopGap ?? 50) : 0;
+}
+
+export function buildModule(m: CabinetModule, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
+  const parts: Part[] = [];
+  const hw = emptyHardware();
+  const warnings: Warning[] = [];
+  const warn = (level: Warning['level'], message: string) => warnings.push({ level, moduleName: m.name, message });
+
+  if (m.kind === 'electro') return { parts, hardware: hw, warnings }; // nevera / lavadora: solo se dibuja
+
+  const handles = m.handle !== 'sin';
+  const t = board.thickness;
+  const hasBack = m.back !== 'sin';
+  const bt = hasBack ? back.thickness : 0;
+  const g = settings.doorGap;
+  const { width: W, height: H, depth: D } = m;
+  const p = Math.max(0, m.plinth);
+  const yb = p;
+  const Hc = H - p;
+  const Dc = D - bt;
+  const Wi = W - 2 * t;
+  const Hi = Hc - 2 * t;
+  const y0 = yb + t;
+  const topGap = frontTopGap(m, settings);
+  const sliding = Math.max(0, Math.round(m.sliding ?? 0));
+  const rails = m.backRails ?? 'ninguno';
+  const hasRails = rails !== 'ninguno';
+  // con travesaños traseros, divisores y estantes van por delante de ellos
+  const zIn = bt + (hasRails ? t : 0);
+  const DcIn = Dc - (hasRails ? t : 0);
+
+  let n = 0;
+  const add = (
+    role: PartRole,
+    name: string,
+    size: [number, number, number],
+    pos: [number, number, number],
+    material: Part['material'],
+    cut: Part['cut'],
+    group?: Part['group'],
+  ): Part => {
+    const part: Part = { id: `${m.id}-${n++}`, moduleId: m.id, role, name, size, pos, material, cut, group };
+    parts.push(part);
+    return part;
+  };
+
+  if (Wi <= 0 || Hi <= 0 || Dc <= 0) {
+    warn('error', 'Las medidas del mueble son demasiado pequeñas.');
+    return { parts, hardware: hw, warnings };
+  }
+
+  // Columnas (se calculan antes para saber dónde están los divisores)
+  const cols = m.columns.length ? m.columns : [{ id: 'c', width: 'auto' as const, sections: [] }];
+  const nc = cols.length;
+  const colWidths = distribute(cols.map((c) => c.width), Wi - (nc - 1) * t);
+  const joints: number[] = [];
+  { let jx = t; for (let i = 0; i < nc - 1; i++) { jx += colWidths[i]; joints.push(jx + t / 2); jx += t; } }
+
+  // piezas horizontales largas: si no caben en la hoja se parten en los divisores
+  const maxLen = Math.max(board.sheetLength, board.sheetWidth) - 2 * settings.trim;
+  const horizontal = (role: PartRole, name: string, y: number, z: number, depth: number, edges: Edges) => {
+    for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) {
+      add(role, name, [b - a, t, depth], [a, y, z], 'board', { length: b - a, width: depth, edges });
+    }
+  };
+
+  // Estructura
+  add('lateral', 'Lateral', [t, Hc, Dc], [0, yb, bt], 'board', { length: Hc, width: Dc, edges: E(true) });
+  add('lateral', 'Lateral', [t, Hc, Dc], [W - t, yb, bt], 'board', { length: Hc, width: Dc, edges: E(true) });
+  horizontal('piso', 'Piso', yb, bt, Dc, E(true));
+  if (m.kind === 'bajo') {
+    const tw = Math.min(TRAVESANO, Dc / 2);
+    horizontal('travesano', 'Travesaño', H - t, D - tw, tw, E(true));
+    horizontal('travesano', 'Travesaño', H - t, bt, tw, E());
+  } else {
+    horizontal('techo', 'Techo', H - t, bt, Dc, E(true));
+  }
+  if (p > 0) {
+    for (const [a, b] of splitSpan(0, W, joints, maxLen)) add('zocalo', 'Zócalo', [b - a, p, t], [a, 0, Math.max(bt, D - 50 - t)], 'board', { length: b - a, width: p, edges: E() });
+  }
+  if (hasBack) {
+    // el fondo de 3 mm se parte en tiras verticales si no cabe en una hoja
+    const bLong = Math.max(back.sheetLength, back.sheetWidth) - 2 * settings.trim;
+    const bShort = Math.min(back.sheetLength, back.sheetWidth) - 2 * settings.trim;
+    const bh = Hc - 4;
+    const rows = bh > bLong ? Math.ceil(bh / bLong) : 1;
+    const rowH = bh / rows;
+    const maxW = rowH <= bShort ? bLong : bShort;
+    for (let r = 0; r < rows; r++) {
+      for (const [a, b] of splitSpan(2, W - 2, joints, maxW)) {
+        add('fondo', 'Fondo', [b - a, rowH, bt], [a, yb + 2 + r * rowH, 0], 'back', { length: rowH, width: b - a, edges: E() });
+      }
+    }
+  }
+  if (rails === 'arriba' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, H - t - TRAVESANO, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
+  if (rails === 'abajo' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, y0, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
+
+  // Rellenos de esquina (al ras de las puertas)
+  const fillerH = Hc - topGap;
+  if ((m.extras?.fillerLeft ?? 0) > 0) {
+    const f = m.extras!.fillerLeft!;
+    add('relleno', 'Relleno de esquina', [f, fillerH, t], [-f, yb, D], 'front', { length: fillerH, width: f, edges: ALL });
+  }
+  if ((m.extras?.fillerRight ?? 0) > 0) {
+    const f = m.extras!.fillerRight!;
+    add('relleno', 'Relleno de esquina', [f, fillerH, t], [W, yb, D], 'front', { length: fillerH, width: f, edges: ALL });
+  }
+
+  /** Caja de cajón con sus correderas. Devuelve el alto de la caja. */
+  const addDrawerBox = (grp: NonNullable<Part['group']>, bx: number, boxW: number, by: number, bh: number, frontZ: number, depthAvail: number, inner: boolean, label: string) => {
+    const slide = [...SLIDE_LENGTHS].reverse().find((s) => s <= depthAvail - 20);
+    if (!slide) { warn('error', 'No hay fondo suficiente para correderas de cajón.'); return; }
+    const zb = frontZ - slide;
+    add('cajon_lado', `Lateral de ${label}`, [t, bh, slide], [bx, by, zb], 'board', { length: slide, width: bh, edges: E(true) }, grp);
+    add('cajon_lado', `Lateral de ${label}`, [t, bh, slide], [bx + boxW - t, by, zb], 'board', { length: slide, width: bh, edges: E(true) }, grp);
+    add('cajon_frente_int', `Frente/trasera de ${label}`, [boxW - 2 * t, bh, t], [bx + t, by, frontZ - t], 'board', { length: boxW - 2 * t, width: bh, edges: E(true) }, grp);
+    add('cajon_frente_int', `Frente/trasera de ${label}`, [boxW - 2 * t, bh, t], [bx + t, by, zb], 'board', { length: boxW - 2 * t, width: bh, edges: E(true) }, grp);
+    add('cajon_fondo', `Piso de ${label}`, [boxW, Math.max(3, bt || 3), slide], [bx, by - Math.max(3, bt || 3), zb], 'back', { length: slide, width: boxW, edges: E() }, grp);
+    hw.slidePairs += 1;
+    hw.slideLengths[String(slide)] = (hw.slideLengths[String(slide)] || 0) + 1;
+    if (inner && bh >= 180) {
+      // bandeja interna (cajón dentro del cajón) en la parte de arriba
+      const trayW = boxW - 2 * t - 2 * SLIDE_CLEARANCE;
+      const trayH = 70;
+      const trayY = by + bh - trayH - 10;
+      const tray = [...SLIDE_LENGTHS].reverse().find((s) => s <= slide - 40);
+      if (tray && trayW > 120) {
+        const tz = frontZ - t - 10 - tray;
+        const tx = bx + t + SLIDE_CLEARANCE;
+        add('cajon_lado', 'Lateral de bandeja interna', [t, trayH, tray], [tx, trayY, tz], 'board', { length: tray, width: trayH, edges: E(true) }, grp);
+        add('cajon_lado', 'Lateral de bandeja interna', [t, trayH, tray], [tx + trayW - t, trayY, tz], 'board', { length: tray, width: trayH, edges: E(true) }, grp);
+        add('cajon_frente_int', 'Frente/trasera de bandeja interna', [trayW - 2 * t, trayH, t], [tx + t, trayY, tz + tray - t], 'board', { length: trayW - 2 * t, width: trayH, edges: E(true) }, grp);
+        add('cajon_frente_int', 'Frente/trasera de bandeja interna', [trayW - 2 * t, trayH, t], [tx + t, trayY, tz], 'board', { length: trayW - 2 * t, width: trayH, edges: E(true) }, grp);
+        add('cajon_fondo', 'Piso de bandeja interna', [trayW, 3, tray], [tx, trayY - 3, tz], 'back', { length: tray, width: trayW, edges: E() }, grp);
+        hw.slidePairs += 1;
+        hw.slideLengths[String(tray)] = (hw.slideLengths[String(tray)] || 0) + 1;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (cols.every((c) => c.width !== 'auto')) {
+    const sum = cols.reduce((s, c) => s + (c.width as number), 0);
+    if (Math.abs(sum - (Wi - (nc - 1) * t)) > 1) warn('aviso', 'Los anchos de las columnas no suman el ancho interno; la última columna se ajustó.');
+  }
+
+  let x0 = t;
+  cols.forEach((col, i) => {
+    const cw = colWidths[i];
+    if (cw < 100) warn('error', `La columna ${i + 1} queda muy angosta (${Math.round(cw)} mm).`);
+    if (i < nc - 1) {
+      add('divisor', 'Divisor', [t, Hi, DcIn], [x0 + cw, y0, zIn], 'board', { length: Hi, width: DcIn, edges: E(true) });
+    }
+    const secs = col.sections;
+    const ns = secs.length;
+    const secHeights = ns ? distribute(secs.map((s) => s.height), Hi - (ns - 1) * t) : [];
+    const shelfLimit = t * 45;
+
+    let y = y0;
+    secs.forEach((sec, j) => {
+      const sh = secHeights[j];
+      if (sh < 80) warn('error', `Un espacio de la columna ${i + 1} queda muy bajo (${Math.round(sh)} mm).`);
+      if (j < ns - 1) {
+        add('estante_fijo', 'Estante fijo', [cw, t, DcIn], [x0, y + sh, zIn], 'board', { length: cw, width: DcIn, edges: E(true) });
+        if (cw > shelfLimit) warn('aviso', `Estante fijo de ${Math.round(cw)} mm puede combarse: agrega un divisor.`);
+      }
+
+      const left = x0 - (i === 0 ? t : t / 2);
+      const right = x0 + cw + (i === nc - 1 ? t : t / 2);
+      const bottom = y - (j === 0 ? t : t / 2);
+      const top = j === ns - 1 ? y + sh + t - topGap : y + sh + t / 2;
+      const fx0 = left + g / 2;
+      const fx1 = right - g / 2;
+      const fy0 = bottom + g / 2;
+      const fy1 = top - g / 2;
+
+      const addShelves = (count: number, fromY = y) => {
+        const sw = cw - 2;
+        const sd = DcIn - SHELF_SETBACK;
+        const space = y + sh - fromY;
+        for (let q = 1; q <= count; q++) {
+          const yy = fromY + (q * space) / (count + 1) - t / 2;
+          add('estante', 'Estante', [sw, t, sd], [x0 + 1, yy, zIn], 'board', { length: sw, width: sd, edges: E(true) });
+          hw.shelfSupports += 4;
+        }
+        if (count > 0 && sw > shelfLimit) warn('aviso', `Estante de ${Math.round(sw)} mm puede combarse con peso: agrega un divisor.`);
+      };
+
+      if (sec.kind === 'puertas') {
+        if (!sliding) {
+          const c = Math.max(1, Math.min(2, sec.count || 1));
+          const dw = (fx1 - fx0 - (c - 1) * g) / c;
+          const dh = fy1 - fy0;
+          const up = sec.opening === 'arriba';
+          for (let k = 0; k < c; k++) {
+            const dx = fx0 + k * (dw + g);
+            const hinge: 'left' | 'right' = c === 2 ? (k === 0 ? 'left' : 'right') : i >= nc / 2 && nc > 1 ? 'right' : 'left';
+            const gid = `${m.id}-door-${i}-${j}-${k}`;
+            const glass = !!sec.glass;
+            const group: Part['group'] = up
+              ? { id: gid, type: 'lift', pivot: [dx, fy1, D] }
+              : { id: gid, type: 'door', hinge, pivot: [hinge === 'left' ? dx : dx + dw, fy0, D] };
+            const door = add('puerta', glass ? 'Puerta de vidrio' : up ? 'Puerta abatible' : 'Puerta', [dw, dh, glass ? 20 : t], [dx, fy0, D], 'front', glass ? null : { length: dh, width: dw, edges: ALL }, group);
+            if (glass) { door.glass = true; hw.glassArea += (dw * dh) / 1e6; }
+            if (up) {
+              hw.gasPistons += pistonsForDoor(dw);
+              if (dh > 600) warn('aviso', `Puerta abatible de ${Math.round(dh)} mm de alto: con más de 60 cm cuesta alcanzarla al abrir.`);
+            } else {
+              hw.hinges += hingesForDoor(dh);
+              if (dw > 600) warn('aviso', `Puerta de ${Math.round(dw)} mm de ancho: es muy ancha, mejor divídela en dos.`);
+            }
+            if (handles) hw.handles += 1;
+            if (dh > 2400) warn('aviso', `Puerta de ${Math.round(dh)} mm de alto: puede torcerse.`);
+          }
+        }
+        // cajones internos detrás de las puertas (abajo)
+        const k = Math.max(0, Math.min(6, sec.innerDrawers ?? 0));
+        if (k > 0) {
+          if (k * INNER_DRAWER_SLOT > sh - 60) warn('error', `No caben ${k} cajones internos en un espacio de ${Math.round(sh)} mm.`);
+          const boxW = cw - 2 * SLIDE_CLEARANCE;
+          const frontZ = D - INNER_DRAWER_SETBACK;
+          for (let q = 0; q < k; q++) {
+            const gid = `${m.id}-idrawer-${i}-${j}-${q}`;
+            const grp = { id: gid, type: 'drawer' as const };
+            const by = y + 15 + q * INNER_DRAWER_SLOT;
+            const fh = INNER_DRAWER_SLOT - 20;
+            add('frente_cajon', 'Frente de cajón interno', [boxW, fh, t], [x0 + SLIDE_CLEARANCE, by - 5, frontZ - t], 'front', { length: boxW, width: fh, edges: ALL }, grp);
+            addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, fh - 30, frontZ - t, Dc - INNER_DRAWER_SETBACK - t, false, 'cajón interno');
+          }
+        }
+        addShelves(sec.shelves ?? 0, y + k * INNER_DRAWER_SLOT);
+      } else if (sec.kind === 'estantes') {
+        addShelves(Math.max(0, sec.count));
+      } else if (sec.kind === 'ciego') {
+        // tapa fija (esquinero ciego): no abre, no lleva bisagras
+        add('tapa_ciega', 'Tapa ciega', [fx1 - fx0, fy1 - fy0, t], [fx0, fy0, D], 'front', { length: fy1 - fy0, width: fx1 - fx0, edges: ALL });
+      } else if (sec.kind === 'cajones') {
+        const c = Math.max(1, sec.count || 1);
+        const fh = (fy1 - fy0 - (c - 1) * g) / c;
+        const fw = fx1 - fx0;
+        if (fh < 100) warn('aviso', `Frentes de cajón de ${Math.round(fh)} mm: quedan muy bajos.`);
+        const boxW = cw - 2 * SLIDE_CLEARANCE;
+        const space = sh / c;
+        const bh = Math.max(60, Math.min(fh - 50, space - 30));
+        let trays = 0;
+        for (let k = 0; k < c; k++) {
+          const fy = fy0 + k * (fh + g);
+          const gid = `${m.id}-drawer-${i}-${j}-${k}`;
+          const grp = { id: gid, type: 'drawer' as const };
+          add('frente_cajon', 'Frente de cajón', [fw, fh, t], [fx0, fy, D], 'front', { length: fw, width: fh, edges: ALL }, grp);
+          if (handles) hw.handles += 1;
+          const by = Math.max(y + 5, fy + 20);
+          if (addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, bh, D, Dc, !!sec.inner, 'cajón')) trays++;
+        }
+        if (sec.inner && trays === 0) warn('aviso', 'Los cajones son muy bajos para llevar bandeja interna (se necesita caja de 18 cm o más).');
+      }
+      // tubos de colgar
+      const tubes = Math.max(0, sec.rails ?? 0);
+      for (let r = 0; r < tubes; r++) {
+        const ry = y + sh - 70 - r * Math.max(0, (sh - 140) / Math.max(1, tubes));
+        add('tubo', 'Tubo de colgar', [cw - 4, 25, 25], [x0 + 2, ry, bt + Dc / 2 - 12], 'metal', null);
+        hw.rails += cw / 1000;
+      }
+      y += sh + t;
+    });
+    x0 += cw + t;
+  });
+
+  // Puertas corredizas sobre todo el frente
+  if (sliding > 0) {
+    const ph = Hc - topGap - 40; // descuento de rieles
+    const pw = (W + (sliding - 1) * SLIDING_OVERLAP) / sliding;
+    for (let k = 0; k < sliding; k++) {
+      const track = k % 2; // hojas alternadas en dos rieles
+      const z = D + 6 + track * (t + 6);
+      const shift = track === 1 ? -(pw - SLIDING_OVERLAP) : 0;
+      add('corrediza', 'Puerta corrediza', [pw, ph, t], [k * (pw - SLIDING_OVERLAP), yb + 20, z], 'front', { length: ph, width: pw, edges: ALL }, { id: `${m.id}-slide-${k}`, type: 'slide', shift });
+    }
+    hw.slidingDoors += sliding;
+    hw.slidingRail += (2 * W) / 1000;
+    if (handles) hw.handles += sliding;
+    if (pw > 1200) warn('aviso', `Hojas corredizas de ${Math.round(pw)} mm: muy anchas, agrega una hoja más.`);
+  }
+
+  if (!board.rh && (m.extras?.sink || /lavaplatos|lavamanos|baño/i.test(m.name))) {
+    warn('aviso', 'Lleva agua cerca: usa melamina RH (resistente a la humedad) en el cuerpo.');
+  }
+
+  // Tornillería aproximada y patas niveladoras
+  const count = (role: PartRole) => parts.filter((x) => x.role === role).length;
+  hw.screws += (count('piso') + count('techo') + count('travesano') + count('divisor') + count('estante_fijo') + count('travesano_trasero')) * 8
+    + count('zocalo') * 4 + count('tapa_ciega') * 4 + count('relleno') * 4 + hw.hinges * 4 + hw.gasPistons * 4 + hw.handles * 2 + hw.slidePairs * 20 + count('tubo') * 4 + hw.slidingDoors * 8;
+  if (p > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet')) hw.legs += W > 1000 ? 6 : 4;
+
+  return { parts, hardware: hw, warnings };
+}
+
+export function addHardware(a: HardwareCount, b: HardwareCount): HardwareCount {
+  const slideLengths = { ...a.slideLengths };
+  for (const [k, v] of Object.entries(b.slideLengths)) slideLengths[k] = (slideLengths[k] || 0) + v;
+  return {
+    hinges: a.hinges + b.hinges,
+    slidePairs: a.slidePairs + b.slidePairs,
+    slideLengths,
+    handles: a.handles + b.handles,
+    shelfSupports: a.shelfSupports + b.shelfSupports,
+    screws: a.screws + b.screws,
+    legs: a.legs + b.legs,
+    glassArea: a.glassArea + b.glassArea,
+    rails: a.rails + b.rails,
+    gasPistons: a.gasPistons + b.gasPistons,
+    slidingDoors: a.slidingDoors + b.slidingDoors,
+    slidingRail: a.slidingRail + b.slidingRail,
+  };
+}

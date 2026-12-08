@@ -1,0 +1,215 @@
+import { useMemo } from 'react';
+import { buildModule, col, findBack, findBoard, sec, type CabinetModule, type Column, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
+import { useCatalog, useStore } from '../store';
+import { NumField } from './fields';
+import { FrontView } from './FrontView';
+
+const KINDS: { v: ModuleKind; l: string }[] = [
+  { v: 'bajo', l: 'Bajo (cocina/baño)' },
+  { v: 'alto', l: 'Aéreo / alacena' },
+  { v: 'torre', l: 'Torre' },
+  { v: 'closet', l: 'Clóset' },
+  { v: 'libre', l: 'Libre (TV, biblioteca…)' },
+  { v: 'electro', l: 'Electrodoméstico (no se corta)' },
+];
+const SEC_KINDS: { v: SectionKind; l: string }[] = [
+  { v: 'puertas', l: 'Puertas' },
+  { v: 'cajones', l: 'Cajones' },
+  { v: 'estantes', l: 'Estantes abiertos' },
+  { v: 'abierto', l: 'Espacio abierto' },
+  { v: 'hueco', l: 'Hueco (horno, nevera)' },
+  { v: 'ciego', l: 'Tapa fija (esquina ciega)' },
+];
+
+export function ModuleEditor({ projectId, module: m }: { projectId: string; module: CabinetModule }) {
+  const update = useStore((s) => s.updateModule);
+  const catalog = useCatalog();
+  const set = (patch: Partial<CabinetModule>) => update(projectId, m.id, patch);
+  const board = findBoard(catalog, m.boardId);
+  const front = findBoard(catalog, m.frontBoardId ?? m.boardId);
+  const back = findBack(catalog, m.backId);
+  const parts = useMemo(() => buildModule(m, board, back, catalog.settings).parts, [m, board, back, catalog.settings]);
+
+  const brands = Array.from(new Set(catalog.boards.map((b) => b.brand)));
+  const boardOptions = brands.map((br) => (
+    <optgroup key={br} label={br}>
+      {catalog.boards.filter((b) => b.brand === br).map((b) => <option key={b.id} value={b.id}>{b.name}{b.rh ? ' 💧' : ''}</option>)}
+    </optgroup>
+  ));
+
+  const setCols = (columns: Column[]) => set({ columns });
+  const ex = m.extras ?? {};
+  const setEx = (patch: Partial<ModuleExtras>) => set({ extras: { ...ex, ...patch } });
+  const check = (label: string, key: keyof ModuleExtras) => (
+    <label className="check"><input type="checkbox" checked={!!ex[key]} onChange={(e) => setEx({ [key]: e.target.checked } as Partial<ModuleExtras>)} /> {label}</label>
+  );
+  const setCol = (i: number, c: Column) => setCols(m.columns.map((x, k) => (k === i ? c : x)));
+  const setSec = (i: number, j: number, s: Section) => setCol(i, { ...m.columns[i], sections: m.columns[i].sections.map((x, k) => (k === j ? s : x)) });
+
+  return (
+    <div className="card pad stack" style={{ boxShadow: 'none', marginTop: 6 }}>
+      <div className="row">
+        <h3 className="grow">Editar mueble</h3>
+      </div>
+      <label className="field"><span>Nombre</span><input className="input" value={m.name} onChange={(e) => set({ name: e.target.value })} /></label>
+      <label className="field">
+        <span>Tipo</span>
+        <select className="input" value={m.kind} onChange={(e) => set({ kind: e.target.value as ModuleKind })}>
+          {KINDS.map((k) => <option key={k.v} value={k.v}>{k.l}</option>)}
+        </select>
+      </label>
+      <div className="grid3">
+        <NumField label="Ancho" value={m.width} min={150} max={4000} onChange={(v) => set({ width: v as number })} />
+        <NumField label="Alto" value={m.height} min={150} max={3000} onChange={(v) => set({ height: v as number })} />
+        <NumField label="Fondo" value={m.depth} min={100} max={1200} onChange={(v) => set({ depth: v as number })} />
+      </div>
+      <div className="grid3">
+        <NumField label="Zócalo" value={m.plinth} min={0} max={200} onChange={(v) => set({ plinth: v as number })} />
+        <NumField label="Posición X" value={m.position.x} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, x: v as number } })} />
+        <NumField label="Altura del piso" value={m.position.y} min={0} max={3000} onChange={(v) => set({ position: { ...m.position, y: v as number } })} />
+        <NumField label="Posición Z" value={m.position.z} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, z: v as number } })} />
+      </div>
+      <div className="grid2">
+        <label className="field"><span>Giro</span>
+          <select className="input" value={m.position.rotY} onChange={(e) => set({ position: { ...m.position, rotY: Number(e.target.value) } })}>
+            <option value={0}>Pared del fondo</option><option value={-90}>Pared derecha</option><option value={90}>Pared izquierda</option><option value={180}>De espaldas</option>
+          </select>
+        </label>
+        <label className="field"><span>Tiradores</span>
+          <select className="input" value={m.handle ?? 'barra'} onChange={(e) => set({ handle: e.target.value as CabinetModule['handle'] })}>
+            <option value="barra">Con tirador</option><option value="sin">Sin tirador (push)</option>
+          </select>
+        </label>
+      </div>
+      {m.kind === 'electro' ? (
+        <label className="field"><span>Electrodoméstico</span>
+          <select className="input" value={ex.appliance ?? 'nevera'} onChange={(e) => setEx({ appliance: e.target.value as ModuleExtras['appliance'] })}>
+            <option value="nevera">Nevera</option><option value="lavadora">Lavadora</option>
+          </select>
+        </label>
+      ) : (
+        <div className="row wrap" style={{ gap: 12 }}>
+          {m.kind !== 'alto' && check('Mesón', 'countertop')}
+          {m.kind !== 'alto' && ex.countertop && check('Lavaplatos', 'sink')}
+          {m.kind !== 'alto' && ex.countertop && check('Estufa', 'cooktop')}
+          {m.kind === 'alto' && check('Campana debajo', 'hood')}
+          {check('Luz LED debajo', 'led')}
+        </div>
+      )}
+      {ex.countertop && m.kind !== 'alto' && (
+        <NumField label="Vuelo del mesón (barra)" suffix="mm" value={ex.overhang ?? 0} min={0} max={500} onChange={(v) => setEx({ overhang: v as number })} />
+      )}
+      {m.kind !== 'electro' && (
+        <details className="card pad" style={{ boxShadow: 'none' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Más opciones del mueble</summary>
+          <div className="stack" style={{ marginTop: 10 }}>
+            <div className="grid2">
+              <label className="field"><span>Fondo trasero (3 mm)</span>
+                <select className="input" value={m.back ?? 'completo'} onChange={(e) => set({ back: e.target.value as CabinetModule['back'] })}>
+                  <option value="completo">Lámina completa</option><option value="sin">Sin fondo</option>
+                </select>
+              </label>
+              <label className="field"><span>Travesaños traseros</span>
+                <select className="input" value={m.backRails ?? 'ninguno'} onChange={(e) => set({ backRails: e.target.value as CabinetModule['backRails'] })}>
+                  <option value="ninguno">Ninguno</option><option value="arriba">Arriba</option><option value="abajo">Abajo</option><option value="ambos">Arriba y abajo</option>
+                </select>
+              </label>
+              <NumField label="Luz arriba de los frentes" suffix={ex.countertop ? 'auto: 50 bajo mesón' : 'auto: 0'} value={m.topGap ?? 'auto'} allowAuto min={0} max={200} onChange={(v) => set({ topGap: v === 'auto' ? undefined : (v as number) })} />
+              <NumField label="Puertas corredizas" suffix="hojas, 0 = no" value={m.sliding ?? 0} min={0} max={6} onChange={(v) => set({ sliding: (v as number) || undefined })} />
+              <NumField label="Relleno izquierdo" suffix="mm" value={ex.fillerLeft ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerLeft: (v as number) || undefined })} />
+              <NumField label="Relleno derecho" suffix="mm" value={ex.fillerRight ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerRight: (v as number) || undefined })} />
+            </div>
+            {(m.sliding ?? 0) > 0 && <p className="small muted" style={{ margin: 0 }}>Con corredizas, las partes "Puertas" de las columnas quedan sin puerta propia (las tapan las hojas corredizas). Los cajones van como cajones internos.</p>}
+          </div>
+        </details>
+      )}
+
+      <label className="field">
+        <span>Color del cuerpo</span>
+        <div className="row"><span className="swatch" style={{ background: board.color }} />
+          <select className="input" value={m.boardId} onChange={(e) => set({ boardId: e.target.value })}>{boardOptions}</select>
+        </div>
+      </label>
+      <label className="field">
+        <span>Color de puertas y frentes</span>
+        <div className="row"><span className="swatch" style={{ background: front.color }} />
+          <select className="input" value={m.frontBoardId ?? ''} onChange={(e) => set({ frontBoardId: e.target.value || undefined })}>
+            <option value="">Igual que el cuerpo</option>
+            {boardOptions}
+          </select>
+        </div>
+      </label>
+      <label className="field">
+        <span>Fondo (trasero)</span>
+        <select className="input" value={m.backId} onChange={(e) => set({ backId: e.target.value })}>
+          {catalog.backs.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      </label>
+
+      {m.kind !== 'electro' && (<>
+      <div className="row" style={{ marginTop: 6 }}>
+        <h3 className="grow">Columnas</h3>
+        <button className="btn sm" onClick={() => setCols([...m.columns, col([sec('puertas', 1)])])}>＋ Columna</button>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>De izquierda a derecha. Las partes de cada columna van de abajo hacia arriba. Deja el ancho o alto vacío para repartir automático.</p>
+
+      {m.columns.map((c, i) => (
+        <div className="colbox" key={c.id}>
+          <div className="row">
+            <b className="grow">Columna {i + 1}</b>
+            <div style={{ width: 90 }}><NumField value={c.width} allowAuto min={100} max={4000} onChange={(v) => setCol(i, { ...c, width: v })} /></div>
+            <button className="iconbtn" title="Quitar columna" disabled={m.columns.length === 1} onClick={() => setCols(m.columns.filter((_, k) => k !== i))}>✕</button>
+          </div>
+          <div className="secrow muted small" style={{ fontWeight: 700 }}><span>Parte</span><span>Cant.</span><span>Alto</span><span /></div>
+          {c.sections.map((s, j) => (
+            <div key={s.id} className="secrow">
+              <select className="input" value={s.kind} onChange={(e) => setSec(i, j, { ...s, kind: e.target.value as SectionKind, count: e.target.value === 'cajones' ? 2 : 1 })}>
+                {SEC_KINDS.map((k) => <option key={k.v} value={k.v}>{k.l}</option>)}
+              </select>
+              {s.kind === 'abierto' || s.kind === 'hueco' ? <span /> : (
+                <NumField value={s.count} min={s.kind === 'estantes' ? 0 : 1} max={s.kind === 'puertas' ? 2 : 12} onChange={(v) => setSec(i, j, { ...s, count: v as number })} />
+              )}
+              <NumField value={s.height} allowAuto min={80} max={3000} onChange={(v) => setSec(i, j, { ...s, height: v })} />
+              <button className="iconbtn" title="Quitar" onClick={() => setCol(i, { ...c, sections: c.sections.filter((_, k) => k !== j) })}>✕</button>
+              {(s.kind === 'puertas' || s.kind === 'abierto' || s.kind === 'cajones') && (
+                <div className="row wrap small muted" style={{ gridColumn: '1 / -1', gap: 10 }}>
+                  {s.kind === 'puertas' && (
+                    <label className="row" style={{ gap: 6 }}>Abre:
+                      <select className="input" style={{ width: 'auto', padding: '5px 8px' }} value={s.opening ?? 'lateral'} onChange={(e) => setSec(i, j, { ...s, opening: e.target.value as Section['opening'] })}>
+                        <option value="lateral">A los lados (bisagras)</option><option value="arriba">Hacia arriba (pistón)</option>
+                      </select>
+                    </label>
+                  )}
+                  {s.kind === 'puertas' && (
+                    <label className="row" style={{ gap: 6 }}>Estantes adentro:
+                      <div style={{ width: 56 }}><NumField value={s.shelves ?? 0} min={0} max={10} onChange={(v) => setSec(i, j, { ...s, shelves: v as number })} /></div>
+                    </label>
+                  )}
+                  {s.kind === 'puertas' && (
+                    <label className="row" style={{ gap: 6 }}>Cajones internos:
+                      <div style={{ width: 56 }}><NumField value={s.innerDrawers ?? 0} min={0} max={6} onChange={(v) => setSec(i, j, { ...s, innerDrawers: v as number })} /></div>
+                    </label>
+                  )}
+                  {s.kind !== 'cajones' && (
+                    <label className="row" style={{ gap: 6 }}>Tubos de colgar:
+                      <div style={{ width: 56 }}><NumField value={s.rails ?? 0} min={0} max={2} onChange={(v) => setSec(i, j, { ...s, rails: v as number })} /></div>
+                    </label>
+                  )}
+                  {s.kind === 'puertas' && <label className="check"><input type="checkbox" checked={!!s.glass} onChange={(e) => setSec(i, j, { ...s, glass: e.target.checked })} /> Vidrio</label>}
+                  {s.kind === 'cajones' && <label className="check"><input type="checkbox" checked={!!s.inner} onChange={(e) => setSec(i, j, { ...s, inner: e.target.checked })} /> Bandeja interna (cajón dentro del cajón)</label>}
+                </div>
+              )}
+            </div>
+          ))}
+          <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setCol(i, { ...c, sections: [...c.sections, sec('estantes', 1)] })}>＋ Agregar parte arriba</button>
+        </div>
+      ))}
+
+      <h3 style={{ marginTop: 6 }}>Frente con medidas</h3>
+      <div style={{ color: 'var(--text)' }}>
+        <FrontView module={m} parts={parts} color={board.color} frontColor={front.color} height={260} />
+      </div>
+      </>)}
+    </div>
+  );
+}

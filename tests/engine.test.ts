@@ -1,0 +1,461 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule,
+  buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
+  moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
+} from '../src/engine/index';
+
+const catalog: Catalog = { boards: DEFAULT_BOARDS, backs: DEFAULT_BACKS, prices: DEFAULT_PRICES, settings: DEFAULT_SETTINGS };
+const board = DEFAULT_BOARDS[0];
+const back = DEFAULT_BACKS[0];
+const tpl = (id: string) => moduleFromTemplate(TEMPLATES.find((t) => t.id === id)!, board.id, back.id);
+
+test('distribute reparte auto y fijos', () => {
+  assert.deepEqual(distribute([200, 'auto', 'auto'], 600), [200, 200, 200]);
+  assert.deepEqual(distribute([100, 100], 300), [100, 200]);
+});
+
+test('bajo 2 puertas: piezas y medidas correctas', () => {
+  const m = tpl('bajo-2p');
+  const { parts, hardware, warnings } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  const lat = parts.filter((p) => p.role === 'lateral');
+  assert.equal(lat.length, 2);
+  assert.equal(lat[0].cut!.length, 870 - 100); // altura sin zócalo
+  assert.equal(lat[0].cut!.width, 560 - 3); // fondo menos el fondo de 3 mm
+  const piso = parts.find((p) => p.role === 'piso')!;
+  assert.equal(piso.cut!.length, 800 - 36);
+  assert.equal(parts.filter((p) => p.role === 'travesano').length, 2);
+  const doors = parts.filter((p) => p.role === 'puerta');
+  assert.equal(doors.length, 2);
+  // dos puertas + luces = ancho total
+  const total = doors.reduce((s, d) => s + d.size[0], 0) + 2 * DEFAULT_SETTINGS.doorGap;
+  assert.ok(Math.abs(total - 800) < 0.01, `ancho frentes ${total}`);
+  assert.equal(hardware.hinges, 4);
+  assert.equal(hardware.handles, 2);
+  assert.equal(parts.filter((p) => p.role === 'estante').length, 1);
+  assert.ok(!warnings.some((w) => w.level === 'error'));
+});
+
+test('cajonero: cajas de cajón y correderas', () => {
+  const m = tpl('bajo-cajonera');
+  const { parts, hardware } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  assert.equal(parts.filter((p) => p.role === 'frente_cajon').length, 3);
+  assert.equal(parts.filter((p) => p.role === 'cajon_lado').length, 6);
+  assert.equal(hardware.slidePairs, 3);
+  assert.equal(hardware.slideLengths['500'], 3); // fondo 557 -> corredera de 500
+  const side = parts.find((p) => p.role === 'cajon_lado')!;
+  assert.equal(side.cut!.length, 500);
+  const inner = parts.find((p) => p.role === 'cajon_frente_int')!;
+  assert.equal(inner.cut!.length, 500 - 36 - 26 - 36);
+  // frentes de cajón apilados: suma + luces = alto del mueble
+  const fronts = parts.filter((p) => p.role === 'frente_cajon');
+  const sumH = fronts.reduce((s, f) => s + f.size[1], 0) + 3 * DEFAULT_SETTINGS.doorGap;
+  assert.ok(Math.abs(sumH - (870 - 100)) < 0.01, `alto frentes ${sumH}`);
+});
+
+test('ningún frente se sale del mueble y no se cruzan', () => {
+  for (const t of TEMPLATES) {
+    const m = moduleFromTemplate(t, board.id, back.id);
+    const { parts, warnings } = buildModule(m, board, back, DEFAULT_SETTINGS);
+    assert.ok(!warnings.some((w) => w.level === 'error'), `${t.id}: ${JSON.stringify(warnings)}`);
+    const fronts = parts.filter((p) => p.role === 'puerta' || p.role === 'frente_cajon');
+    for (const f of fronts) {
+      assert.ok(f.pos[0] >= 0 && f.pos[0] + f.size[0] <= m.width + 0.01, `${t.id} frente fuera en X`);
+      assert.ok(f.pos[1] >= m.plinth - 0.01 && f.pos[1] + f.size[1] <= m.height + 0.01, `${t.id} frente fuera en Y`);
+    }
+    for (let a = 0; a < fronts.length; a++) for (let b = a + 1; b < fronts.length; b++) {
+      const A = fronts[a], B = fronts[b];
+      const ox = Math.min(A.pos[0] + A.size[0], B.pos[0] + B.size[0]) - Math.max(A.pos[0], B.pos[0]);
+      const oy = Math.min(A.pos[1] + A.size[1], B.pos[1] + B.size[1]) - Math.max(A.pos[1], B.pos[1]);
+      assert.ok(!(ox > 0.01 && oy > 0.01), `${t.id}: frentes se cruzan`);
+    }
+  }
+});
+
+test('optimizador: respeta hoja, no se solapan, respeta veta', () => {
+  const plan = optimize(
+    [
+      { key: 'a', name: 'A', length: 800, width: 560, qty: 6 },
+      { key: 'b', name: 'B', length: 2000, width: 400, qty: 3 },
+      { key: 'c', name: 'C', length: 300, width: 1200, qty: 4 },
+    ],
+    { sheetLength: 2440, sheetWidth: 1830, kerf: 4, trim: 10, grain: true },
+  );
+  assert.equal(plan.unplaced.length, 0);
+  for (const s of plan.sheets) {
+    for (const p of s.placements) {
+      assert.ok(!p.rotated, 'con veta no debe girar');
+      assert.ok(p.x >= 10 && p.y >= 10 && p.x + p.w <= 2430 + 0.01 && p.y + p.h <= 1820 + 0.01, 'dentro de la hoja');
+    }
+    for (let i = 0; i < s.placements.length; i++) for (let j = i + 1; j < s.placements.length; j++) {
+      const a = s.placements[i], b = s.placements[j];
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      assert.ok(ox < 4 || oy < 4 || ox <= 0 || oy <= 0, 'piezas solapadas');
+      // con disco de 4mm la separación mínima debe ser 4
+      assert.ok(!(ox > -4 + 0.01 && oy > -4 + 0.01 && ox > 0 && oy > 0));
+    }
+  }
+  const area = 6 * 800 * 560 + 3 * 2000 * 400 + 4 * 300 * 1200;
+  assert.ok(plan.sheets.length <= Math.ceil(area / (2420 * 1810)) + 1, `hojas: ${plan.sheets.length}`);
+});
+
+test('optimizador: pieza más grande que la hoja queda sin ubicar', () => {
+  const plan = optimize([{ key: 'x', name: 'X', length: 3000, width: 500, qty: 1 }], { sheetLength: 2440, sheetWidth: 1830, kerf: 4, trim: 10, grain: true });
+  assert.equal(plan.unplaced.length, 1);
+});
+
+test('proyecto completo: cocina con presupuesto en 3 gamas', () => {
+  const p = newProject('Cocina');
+  p.modules = ['bajo-2p', 'bajo-cajonera', 'bajo-lavaplatos', 'torre-horno', 'alacena-2p', 'alacena-2p'].map((id) => tpl(id));
+  const r = computeProject(p, catalog);
+  assert.ok(r.pieceCount > 40);
+  assert.ok(r.plans.length >= 2);
+  assert.ok(r.edgeMeters > 10);
+  assert.ok(r.budgets.basico.total < r.budgets.estandar.total);
+  assert.ok(r.budgets.estandar.total < r.budgets.premium.total);
+  assert.equal(r.budgets.estandar.deposit, Math.ceil(r.budgets.estandar.total * 0.5 / 1000) * 1000);
+  for (const plan of r.plans) assert.equal(plan.unplaced.length, 0);
+  const totalPlaced = r.plans.reduce((s, pl) => s + pl.sheets.reduce((a, sh) => a + sh.placements.length, 0), 0);
+  assert.equal(totalPlaced, r.pieceCount);
+  console.log('Cocina:', r.pieceCount, 'piezas,', r.plans.map((pl) => `${pl.materialName}: ${pl.sheets.length} hojas (${Math.round(pl.utilization * 100)}%)`).join(' | '), '| canto', r.edgeMeters, 'm | total estándar', r.budgets.estandar.total);
+});
+
+test('mergeProjects: gana el más reciente y conserva la aprobación del cliente', async () => {
+  const { mergeProjects } = await import('../src/lib/cloud-merge');
+  const a = { ...newProject('A'), id: 'a', updatedAt: '2026-01-02T00:00:00.000Z', status: 'enviado' as const };
+  const remoteA = { ...a, name: 'A nube', updatedAt: '2026-01-01T00:00:00.000Z', status: 'aprobado' as const, clientResponse: { action: 'aprobar' as const, name: 'Ana', comment: '', tier: 'estandar' as const, frontBoardId: null, total: 1 } };
+  const b = { ...newProject('B'), id: 'b', updatedAt: '2026-01-01T00:00:00.000Z' };
+  const c = { ...newProject('C'), id: 'c', updatedAt: '2026-01-05T00:00:00.000Z' };
+  const { merged, toPush } = mergeProjects([a, b], [remoteA, c]);
+  assert.equal(merged.length, 3);
+  const ma = merged.find((p) => p.id === 'a')!;
+  assert.equal(ma.name, 'A'); // local más nuevo
+  assert.equal(ma.status, 'aprobado'); // no pierde la aprobación
+  assert.equal(ma.clientResponse?.name, 'Ana');
+  assert.deepEqual(toPush.map((p) => p.id).sort(), ['a', 'b']);
+  assert.equal(merged[0].id, 'c');
+});
+
+test('snapshot del cliente no lleva precios de costo', async () => {
+  const { buildSnapshot } = await import('../src/lib/share-snapshot');
+  const p = newProject('Cocina');
+  p.modules = [tpl('bajo-2p'), tpl('alacena-2p')];
+  const snap = buildSnapshot(p, catalog, { name: 'Taller', phone: '3001234567' }, ['tm-nogal', 'dp-wengue']);
+  assert.equal(snap.options.length, 3);
+  assert.ok(snap.boards.every((b) => b.price === 0));
+  assert.ok(snap.backs.every((b) => b.price === 0));
+  const json = JSON.stringify(snap);
+  assert.ok(!json.includes('laborPercent') && !json.includes('hardware') && !json.includes('edgePerMeter'));
+  assert.ok(snap.options[1].totals.estandar > 0);
+  assert.equal(snap.options[0].totals.estandar, computeProject(p, catalog).budgets.estandar.total);
+});
+
+
+// caja que ocupa un módulo en el mundo (aplicando el giro)
+function worldBox(m: CabinetModule) {
+  const r = (m.position.rotY * Math.PI) / 180;
+  const pts: [number, number][] = [[0, 0], [m.width, 0], [0, m.depth], [m.width, m.depth]].map(([x, z]) => [
+    m.position.x + x * Math.cos(r) + z * Math.sin(r),
+    m.position.z - x * Math.sin(r) + z * Math.cos(r),
+  ]);
+  const xs = pts.map((p) => p[0]);
+  const zs = pts.map((p) => p[1]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), y0: m.position.y, y1: m.position.y + m.height };
+}
+function overlaps(a: ReturnType<typeof worldBox>, b: ReturnType<typeof worldBox>) {
+  const e = 0.5;
+  return a.x0 < b.x1 - e && b.x0 < a.x1 - e && a.z0 < b.z1 - e && b.z0 < a.z1 - e && a.y0 < b.y1 - e && b.y0 < a.y1 - e;
+}
+const kitchenBase = { height: 2400, fridge: 700, tower: true, uppers: 'normal' as const, uppersToCeiling: false, handle: 'barra' as const, led: true, boardId: 'tm-blanco-rh', backId: 'fondo-blanco-3' };
+
+test('generador de cocinas: llena la pared, sin choques y dentro del espacio', () => {
+  const cases = [
+    { shape: 'lineal' as const, wallA: 3600 },
+    { shape: 'lineal' as const, wallA: 2400, tower: false, fridge: 600 },
+    { shape: 'L' as const, wallA: 4000, wallB: 3000 },
+    { shape: 'U' as const, wallA: 3600, wallB: 2800, wallC: 2800 },
+    { shape: 'paralela' as const, wallA: 3200, wallC: 3200, roomDepth: 2400 },
+    { shape: 'isla' as const, wallA: 4800, roomDepth: 3600, islandLength: 2200 },
+  ];
+  for (const c of cases) {
+    const r = generateKitchen({ ...kitchenBase, ...c });
+    assert.ok(r.modules.length > 3, `${c.shape} genera módulos`);
+    const boxes = r.modules.map(worldBox);
+    const B = c.wallB ?? 0;
+    for (const b of boxes) {
+      assert.ok(b.x0 >= -0.5 && b.x1 <= c.wallA + 0.5, `${c.shape}: dentro en X (${b.x0}..${b.x1})`);
+      assert.ok(b.z0 >= -0.5, `${c.shape}: no atraviesa la pared A`);
+      if (c.shape === 'L' || c.shape === 'U') assert.ok(b.z1 <= Math.max(B, c.wallC ?? 0) + 0.5, `${c.shape}: dentro en Z`);
+      assert.ok(b.y1 <= 2400 + 0.5, `${c.shape}: bajo el techo`);
+    }
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      assert.ok(!overlaps(boxes[i], boxes[j]), `${c.shape}: choque entre ${r.modules[i].name} y ${r.modules[j].name}`);
+    }
+    // la pared A queda llena en la parte baja
+    const baseA = r.modules.filter((m) => (m.wall === 'A') && m.position.y === 0);
+    const sum = baseA.reduce((s, m) => s + m.width, 0);
+    assert.equal(sum, c.wallA, `${c.shape}: pared A llena (${sum})`);
+    assert.ok(r.modules.some((m) => m.extras?.sink), `${c.shape}: tiene lavaplatos`);
+    assert.ok(r.modules.some((m) => m.extras?.cooktop), `${c.shape}: tiene estufa`);
+    assert.equal(r.warnings.length, 0, `${c.shape}: ${r.warnings.join(' | ')}`);
+  }
+});
+
+test('generador avisa cuando la pared no alcanza', () => {
+  const r = generateKitchen({ ...kitchenBase, shape: 'lineal', wallA: 1500 });
+  assert.ok(r.warnings.length > 0);
+});
+
+test('generador de clósets reparte el ancho', () => {
+  const r = generateCloset({ length: 2500, height: 2400, depth: 580, doors: 'batientes', drawers: true, handle: 'barra', boardId: 'tm-blanco', backId: 'fondo-blanco-3' });
+  assert.equal(r.modules.reduce((s, m) => s + m.width, 0), 2500);
+  const res = computeProject({ ...newProject('c'), modules: r.modules }, catalog);
+  assert.ok(res.hardware.rails > 0);
+  assert.ok(!res.warnings.some((w) => w.level === 'error'), JSON.stringify(res.warnings));
+});
+
+test('todos los diseños del catálogo se calculan sin errores', () => {
+  for (const d of DESIGNS) {
+    const r = d.build('fondo-blanco-3');
+    const p = { ...newProject(d.name), modules: r.modules, room: r.room };
+    const res = computeProject(p, catalog);
+    assert.ok(!res.warnings.some((w) => w.level === 'error'), `${d.id}: ${JSON.stringify(res.warnings.filter((w) => w.level === 'error'))}`);
+    for (const plan of res.plans) assert.equal(plan.unplaced.length, 0, d.id);
+    for (const m of r.modules) assert.ok(DEFAULT_BOARDS.some((b) => b.id === m.boardId), `${d.id}: color ${m.boardId}`);
+    for (const m of r.modules) moduleDecor(m, findCountertop(r.countertop));
+    for (const m of r.modules) assemblySteps(m, res.partsByModule[m.id]);
+    assert.ok(res.budgets.estandar.total > 0);
+  }
+  console.log('Diseños:', DESIGNS.length);
+});
+
+test('puertas de vidrio no se cortan de la hoja y se cobran por m²', () => {
+  const m = tpl('alacena-vidrio');
+  const { parts, hardware } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  const doors = parts.filter((p) => p.role === 'puerta');
+  assert.ok(doors.every((d) => d.glass && d.cut === null));
+  assert.ok(hardware.glassArea > 0.4);
+  const p = { ...newProject('v'), modules: [m] };
+  const r = computeProject(p, catalog);
+  assert.ok(r.budgets.estandar.lines.some((l) => l.label.includes('vidrio')));
+});
+
+test('sin tirador no cuenta tiradores', () => {
+  const m = { ...tpl('bajo-2p'), handle: 'sin' as const };
+  assert.equal(buildModule(m, board, back, DEFAULT_SETTINGS).hardware.handles, 0);
+});
+
+test('cocinas generadas sin avisos de estantes combados', () => {
+  for (const d of DESIGNS.filter((x) => x.category === 'Cocinas')) {
+    const r = d.build('fondo-blanco-3');
+    const res = computeProject({ ...newProject(d.name), modules: r.modules }, catalog);
+    const sag = res.warnings.filter((w) => w.message.includes('combarse'));
+    assert.equal(sag.length, 0, `${d.id}: ${sag.map((w) => w.moduleName).join(', ')}`);
+  }
+});
+
+test('un proyecto borrado no vuelve desde la nube', async () => {
+  const { mergeProjects } = await import('../src/lib/cloud-merge');
+  const x = { ...newProject('X'), id: 'x' };
+  const y = { ...newProject('Y'), id: 'y' };
+  const { merged, toDelete } = mergeProjects([y], [x, y], ['x']);
+  assert.deepEqual(merged.map((p) => p.id), ['y']);
+  assert.deepEqual(toDelete, ['x']);
+});
+
+test('modo básico entiende descripciones comunes', async () => {
+  const { parseDescription, buildFromSpec } = await import('../src/engine/ai-spec');
+  const k = parseDescription('Cocina en L de 3,20 x 2,40 con nevera de 70 cm, alacenas con vidrio, frentes verde oliva y mesón de mármol, sin tiradores', DEFAULT_BOARDS);
+  assert.equal(k.tipo, 'cocina');
+  assert.equal(k.cocina!.forma, 'L');
+  assert.equal(k.cocina!.paredA, 3200);
+  assert.equal(k.cocina!.paredB, 2400);
+  assert.equal(k.cocina!.nevera, 700);
+  assert.equal(k.cocina!.alacenas, 'vidrio');
+  assert.equal(k.colores!.frentes, 'tn-verde-oliva');
+  assert.equal(k.meson, 'marmol-claro');
+  assert.equal(k.sinTiradores, true);
+  const bk = buildFromSpec(k, DEFAULT_BOARDS, DEFAULT_BACKS);
+  assert.ok(bk.modules.length > 8);
+  assert.ok(bk.modules.every((m) => m.handle === 'sin'));
+
+  const c = parseDescription('closet de 240 cm de largo, alto 2.40, vestier sin puertas en nogal', DEFAULT_BOARDS);
+  assert.equal(c.tipo, 'closet');
+  assert.equal(c.closet!.largo, 2400);
+  assert.equal(c.closet!.puertas, 'abierto');
+  assert.equal(c.colores!.frentes, 'tm-nogal');
+  assert.equal(buildFromSpec(c, DEFAULT_BOARDS, DEFAULT_BACKS).modules.reduce((s, m) => s + m.width, 0), 2400);
+
+  const tv = parseDescription('centro de tv de 1.80 con bibliotecas a los lados', DEFAULT_BOARDS);
+  assert.equal(tv.tipo, 'muebles');
+  assert.deepEqual(tv.muebles!.map((m) => m.plantilla), ['biblioteca', 'centro-tv', 'biblioteca']);
+  assert.equal(tv.muebles![1].ancho, 1800);
+
+  const u = parseDescription('cocina en U 3.6 por 2.8 por 2.8 techo de 2.6 sin horno', DEFAULT_BOARDS);
+  assert.equal(u.cocina!.forma, 'U');
+  assert.equal(u.cocina!.paredC, 2800);
+  assert.equal(u.cocina!.alturaTecho, 2600);
+  assert.equal(u.cocina!.torreHorno, false);
+});
+
+test('la ficha de la IA se valida: medidas locas se limitan', async () => {
+  const { buildFromSpec } = await import('../src/engine/ai-spec');
+  const r = buildFromSpec({ tipo: 'cocina', nombre: 'x', resumen: '', supuestos: [], cocina: { forma: 'lineal', paredA: 999999, alturaTecho: 10 }, colores: { frentes: 'no-existe' } }, DEFAULT_BOARDS, DEFAULT_BACKS);
+  const maxX = Math.max(...r.modules.map((m) => m.position.x + m.width));
+  assert.ok(maxX <= 12000);
+  assert.ok(r.modules.every((m) => m.frontBoardId === undefined || DEFAULT_BOARDS.some((b) => b.id === m.frontBoardId)));
+});
+
+test('modo básico aplica cambios sobre el diseño anterior', async () => {
+  const { parseDescription, refineSpec } = await import('../src/engine/ai-spec');
+  const a = parseDescription('cocina en L de 3.2 por 2.4 con frentes verde oliva', DEFAULT_BOARDS);
+  const b = refineSpec(a, 'agrégale una isla', DEFAULT_BOARDS);
+  assert.equal(b.cocina!.forma, 'isla');
+  const c = refineSpec(b, 'hazla en nogal oscuro y sin alacenas', DEFAULT_BOARDS);
+  assert.equal(c.colores!.frentes, 'tn-nogal-oscuro');
+  assert.equal(c.cocina!.alacenas, 'ninguno');
+  const d = refineSpec(c, 'alacenas en blanco', DEFAULT_BOARDS);
+  assert.equal(d.colores!.alacenas, 'tm-blanco');
+  assert.equal(d.colores!.frentes, 'tn-nogal-oscuro');
+  const e = refineSpec(d, 'la isla de 2.2 m', DEFAULT_BOARDS);
+  assert.equal(e.cocina!.largoIsla, 2200);
+  assert.equal(a.cocina!.forma, 'L'); // no modifica la ficha original
+});
+
+// caja de una pieza en el mundo
+function partWorld(m: CabinetModule, p: { pos: [number, number, number]; size: [number, number, number] }) {
+  const r = (m.position.rotY * Math.PI) / 180;
+  const xs: number[] = [], zs: number[] = [];
+  for (const x of [p.pos[0], p.pos[0] + p.size[0]]) for (const z of [p.pos[2], p.pos[2] + p.size[2]]) {
+    xs.push(m.position.x + x * Math.cos(r) + z * Math.sin(r));
+    zs.push(m.position.z - x * Math.sin(r) + z * Math.cos(r));
+  }
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), y0: m.position.y + p.pos[1], y1: m.position.y + p.pos[1] + p.size[1] };
+}
+
+test('esquinas en L y U: ningún frente choca con otro mueble ni queda tapado', () => {
+  for (const c of [{ shape: 'L' as const, wallA: 4000, wallB: 3000 }, { shape: 'U' as const, wallA: 3800, wallB: 2800, wallC: 2800 }]) {
+    const r = generateKitchen({ ...kitchenBase, ...c });
+    assert.equal(r.warnings.length, 0, r.warnings.join(' | '));
+    const res = computeProject({ ...newProject('k'), modules: r.modules }, catalog);
+    const bodies = r.modules.map((m) => ({ m, b: worldBox(m) }));
+    for (const m of r.modules) {
+      for (const p of res.partsByModule[m.id]) {
+        if (!['puerta', 'frente_cajon', 'tapa_ciega', 'relleno'].includes(p.role)) continue;
+        const f = partWorld(m, p);
+        for (const o of bodies) {
+          if (o.m.id === m.id) continue;
+          assert.ok(!overlaps(f, o.b), `${c.shape}: ${p.name} de ${m.name} choca con ${o.m.name}`);
+        }
+        // puertas: el espacio frente a ellas (5 cm) debe estar libre de otros muebles para abrir
+        if (p.role === 'puerta') {
+          const r2 = (m.position.rotY * Math.PI) / 180;
+          const nx = Math.sin(r2), nz = Math.cos(r2); // dirección hacia el frente
+          const sweep = { ...f, x0: f.x0 + Math.min(0, nx * 50), x1: f.x1 + Math.max(0, nx * 50), z0: f.z0 + Math.min(0, nz * 50), z1: f.z1 + Math.max(0, nz * 50) };
+          for (const o of bodies) if (o.m.id !== m.id) assert.ok(!overlaps(sweep, o.b), `${c.shape}: la ${p.name} de ${m.name} no puede abrir por ${o.m.name}`);
+        }
+      }
+    }
+    assert.ok(r.modules.some((m) => m.name === 'Bajo esquinero'));
+    assert.ok(r.modules.some((m) => (m.extras?.fillerLeft ?? 0) > 0));
+  }
+});
+
+test('frentes bajo mesón empiezan 50 mm más abajo', () => {
+  const m = tpl('bajo-lavaplatos');
+  const { parts } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  const top = Math.max(...parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
+  assert.ok(Math.abs(top - (m.height - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, `tope ${top}`);
+  const sinMeson = tpl('bajo-2p');
+  const top2 = Math.max(...buildModule(sinMeson, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
+  assert.ok(Math.abs(top2 - (sinMeson.height - DEFAULT_SETTINGS.doorGap / 2)) < 0.01);
+});
+
+test('puertas corredizas, abatibles hacia arriba y cajones internos', () => {
+  const closet = { ...tpl('closet-colgadero'), width: 1800, sliding: 2 };
+  const a = buildModule(closet, board, back, DEFAULT_SETTINGS);
+  assert.equal(a.parts.filter((p) => p.role === 'corrediza').length, 2);
+  assert.equal(a.parts.filter((p) => p.role === 'puerta').length, 0);
+  assert.equal(a.hardware.slidingDoors, 2);
+  assert.equal(a.hardware.hinges, 0);
+  const pw = a.parts.find((p) => p.role === 'corrediza')!.size[0];
+  assert.ok(Math.abs(pw * 2 - 30 - 1800) < 0.01);
+
+  const up = tpl('alacena-2p');
+  up.columns[0].sections[0].opening = 'arriba';
+  up.columns[0].sections[0].count = 1;
+  const b = buildModule(up, board, back, DEFAULT_SETTINGS);
+  assert.equal(b.hardware.hinges, 0);
+  assert.equal(b.hardware.gasPistons, 2);
+  assert.equal(b.parts.find((p) => p.role === 'puerta')!.group!.type, 'lift');
+
+  const cl = tpl('closet-colgadero');
+  cl.columns[0].sections[0].innerDrawers = 2;
+  const c = buildModule(cl, board, back, DEFAULT_SETTINGS);
+  assert.equal(c.hardware.slidePairs, 2);
+  assert.equal(c.parts.filter((p) => p.name === 'Frente de cajón interno').length, 2);
+
+  const pot = tpl('bajo-estufa');
+  pot.columns[0].sections[0].inner = true;
+  const d = buildModule(pot, board, back, DEFAULT_SETTINGS);
+  assert.equal(d.hardware.slidePairs, 4); // 2 cajones + 2 bandejas
+  assert.ok(d.parts.some((p) => p.name.includes('bandeja interna')));
+});
+
+test('fondo trasero configurable y travesaños traseros', () => {
+  const m = { ...tpl('alacena-2p'), back: 'sin' as const, backRails: 'ambos' as const };
+  const { parts } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  assert.equal(parts.filter((p) => p.role === 'fondo').length, 0);
+  assert.equal(parts.filter((p) => p.role === 'travesano_trasero').length, 2);
+  assert.equal(parts.find((p) => p.role === 'lateral')!.cut!.width, m.depth);
+  const shelf = parts.find((p) => p.role === 'estante')!;
+  assert.ok(shelf.pos[2] >= 18, 'el estante va por delante del travesaño');
+});
+
+test('tipos de mano de obra', () => {
+  const p = { ...newProject('m'), modules: [tpl('bajo-2p'), tpl('bajo-cajonera')] };
+  const pct = computeProject(p, catalog).budgets.basico;
+  const metro = computeProject({ ...p, laborMode: 'metro' as const }, catalog).budgets.basico;
+  const fijo = computeProject({ ...p, laborMode: 'fijo' as const, laborValue: 500000 }, catalog).budgets.basico;
+  assert.equal(pct.materials, metro.materials);
+  assert.ok(Math.abs(metro.labor - 1.3 * DEFAULT_PRICES.laborPerMeter) < 1000, `metro ${metro.labor}`);
+  assert.ok(Math.abs(fijo.labor - 500000) < 1000, `fijo ${fijo.labor}`);
+});
+
+test('clóset con corredizas: un mueble, hojas corredizas y cajones por dentro', () => {
+  const r = generateCloset({ length: 2400, height: 2400, depth: 620, doors: 'corredizas', drawers: true, handle: 'barra', boardId: 'tm-blanco', backId: 'fondo-blanco-3' });
+  assert.equal(r.modules.length, 1);
+  const res = computeProject({ ...newProject('c'), modules: r.modules }, catalog);
+  assert.equal(res.hardware.slidingDoors, 3);
+  assert.equal(res.hardware.hinges, 0);
+  assert.ok(res.hardware.slidePairs >= 3, 'cajones internos');
+  assert.ok(!res.warnings.some((w) => w.level === 'error'), JSON.stringify(res.warnings));
+  assert.ok(res.budgets.estandar.lines.some((l) => l.label.includes('corrediza')));
+  const parts = res.partsByModule[r.modules[0].id];
+  // los cajones internos no chocan con las hojas corredizas
+  const slideZ = Math.min(...parts.filter((p) => p.role === 'corrediza').map((p) => p.pos[2]));
+  const innerZ = Math.max(...parts.filter((p) => p.name === 'Frente de cajón interno').map((p) => p.pos[2] + p.size[2]));
+  assert.ok(innerZ < slideZ, `${innerZ} < ${slideZ}`);
+});
+
+test('ficha personalizada (como la de un boceto) se construye fiel y validada', async () => {
+  const { buildFromSpec } = await import('../src/engine/ai-spec');
+  const r = buildFromSpec({
+    tipo: 'personalizado', nombre: 'Clóset del boceto', resumen: '', supuestos: [],
+    personalizado: [{ nombre: 'Clóset', tipo: 'closet', ancho: 1800, alto: 2400, fondo: 600, columnas: [
+      { partes: [{ tipo: 'cajones', cantidad: 3, alto: 560 }, { tipo: 'puertas', cantidad: 2, estantes: 3 }, { tipo: 'puertas', cantidad: 2, alto: 400 }] },
+      { ancho: 800, partes: [{ tipo: 'puertas', cantidad: 2, tubos: 1 }, { tipo: 'puertas', cantidad: 2, alto: 400, apertura: 'arriba' }] },
+    ] }],
+  }, DEFAULT_BOARDS, DEFAULT_BACKS);
+  assert.equal(r.modules.length, 1);
+  const m = r.modules[0];
+  assert.equal(m.columns.length, 2);
+  assert.equal(m.columns[1].width, 800);
+  const res = computeProject({ ...newProject('b'), modules: r.modules }, catalog);
+  assert.ok(!res.warnings.some((w) => w.level === 'error'), JSON.stringify(res.warnings));
+  assert.equal(res.hardware.slidePairs, 3);
+  assert.ok(res.hardware.gasPistons >= 2);
+  assert.ok(res.hardware.rails > 0);
+});

@@ -1,0 +1,193 @@
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { ARViewer } from '../components/ARViewer';
+import { Budget } from '../components/Budget';
+import { CutList } from '../components/CutList';
+import { CutPlan } from '../components/CutPlan';
+import { Library } from '../components/Library';
+import { ModuleEditor } from '../components/ModuleEditor';
+import { Warnings } from '../components/Warnings';
+import { COUNTERTOPS, computeProject, findBoard } from '../engine';
+import type { LightMode } from '../components/Viewer3D';
+import { useCatalog, useStore } from '../store';
+
+const Viewer3D = lazy(() => import('../components/Viewer3D'));
+
+type RightTab = 'despiece' | 'corte' | 'presupuesto' | 'avisos';
+type MobileTab = 'diseno' | 'vista' | 'datos';
+
+export function Editor({ projectId }: { projectId: string }) {
+  const project = useStore((s) => s.projects.find((p) => p.id === projectId));
+  const updateProject = useStore((s) => s.updateProject);
+  const selectedId = useStore((s) => s.selectedModuleId);
+  const select = useStore((s) => s.selectModule);
+  const removeModule = useStore((s) => s.removeModule);
+  const duplicateModule = useStore((s) => s.duplicateModule);
+  const go = useStore((s) => s.go);
+  const catalog = useCatalog();
+  const [libOpen, setLibOpen] = useState(() => !!project && project.modules.length === 0);
+  const [tab, setTab] = useState<RightTab>('presupuesto');
+  const [mtab, setMtab] = useState<MobileTab>('vista');
+  const [open, setOpen] = useState(false);
+  const [dims, setDims] = useState(true);
+  const [ar, setAr] = useState(false);
+  const [light, setLight] = useState<LightMode>('dia');
+  const [xray, setXray] = useState(false);
+  const [explode, setExplode] = useState(false);
+  const [refBig, setRefBig] = useState(false);
+
+  const result = useMemo(
+    () => (project ? computeProject(project, catalog) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [project, catalog.boards, catalog.backs, catalog.prices, catalog.settings],
+  );
+
+  if (!project || !result) {
+    return (
+      <main className="page">
+        <p>No encontramos este proyecto.</p>
+        <button className="btn" onClick={() => go({ name: 'projects' })}>Volver</button>
+      </main>
+    );
+  }
+
+  const selected = project.modules.find((m) => m.id === selectedId) ?? null;
+  const errors = result.warnings.filter((w) => w.level === 'error').length;
+  const boardSheets = result.plans.filter((p) => p.kind === 'board').reduce((s, p) => s + p.sheets.length, 0);
+
+  return (
+    <>
+      <div className="editor">
+        {/* Panel izquierdo: diseño */}
+        <aside className={`panel ${mtab === 'diseno' ? 'show' : ''}`}>
+          <div className="panel-h">
+            <button className="iconbtn" onClick={() => go({ name: 'projects' })} title="Volver">←</button>
+            <input className="input" value={project.name} onChange={(e) => updateProject(project.id, { name: e.target.value })} style={{ fontWeight: 700 }} />
+          </div>
+          <div className="pad stack">
+            <div className="row">
+              <h3 className="grow">Muebles</h3>
+              <button className="btn sm primary" onClick={() => setLibOpen(true)}>＋ Agregar</button>
+            </div>
+            {project.modules.length === 0 && (
+              <button className="libitem" onClick={() => setLibOpen(true)} style={{ textAlign: 'left' }}>
+                <b>Empieza tu diseño</b>
+                <span className="muted small">Pon las medidas de las paredes y la app arma la cocina o el clóset, elige un diseño completo del catálogo o agrega muebles sueltos.</span>
+              </button>
+            )}
+            <div className="mlist">
+              {project.modules.map((m) => (
+                <div key={m.id} className={`mitem ${m.id === selectedId ? 'sel' : ''}`} onClick={() => select(m.id === selectedId ? null : m.id)}>
+                  <span className="swatch" style={{ background: findBoard(catalog, m.frontBoardId ?? m.boardId).color }} />
+                  <div className="grow">
+                    <div style={{ fontWeight: 700 }}>{m.name}</div>
+                    <div className="muted small mono">{m.width} × {m.height} × {m.depth}</div>
+                  </div>
+                  <button className="iconbtn" title="Duplicar" onClick={(e) => { e.stopPropagation(); duplicateModule(project.id, m.id); }}>⧉</button>
+                  <button className="iconbtn" title="Quitar" onClick={(e) => { e.stopPropagation(); removeModule(project.id, m.id); }}>✕</button>
+                </div>
+              ))}
+            </div>
+            {project.referenceImage && (
+              <div className="card" style={{ boxShadow: 'none', padding: 8 }}>
+                <div className="row small" style={{ marginBottom: 6 }}>
+                  <b className="grow">Foto de referencia</b>
+                  <button className="iconbtn" title="Ver grande" onClick={() => setRefBig(true)}>⤢</button>
+                  <button className="iconbtn" title="Quitar" onClick={() => { if (confirm('¿Quitar la foto de referencia?')) updateProject(project.id, { referenceImage: undefined }); }}>✕</button>
+                </div>
+                <img src={project.referenceImage} alt="Referencia" style={{ width: '100%', borderRadius: 8, cursor: 'zoom-in' }} onClick={() => setRefBig(true)} />
+              </div>
+            )}
+            {project.modules.some((m) => m.extras?.countertop) && (
+              <label className="field">
+                <span>Mesón</span>
+                <select className="input" value={project.countertopColor ?? COUNTERTOPS[0].id} onChange={(e) => updateProject(project.id, { countertopColor: e.target.value })}>
+                  {COUNTERTOPS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+            )}
+            {selected && <ModuleEditor projectId={project.id} module={selected} />}
+          </div>
+        </aside>
+
+        {/* Centro: 3D */}
+        <section className={`viewer ${mtab === 'vista' ? 'show' : ''}`}>
+          <Suspense fallback={<div className="pad muted">Cargando 3D…</div>}>
+            <Viewer3D
+              modules={project.modules}
+              partsByModule={result.partsByModule}
+              boards={catalog.boards}
+              backs={catalog.backs}
+              selectedId={selectedId}
+              onSelect={select}
+              open={open}
+              showDims={dims && !explode}
+              room={project.room}
+              countertop={project.countertopColor}
+              light={light}
+              xray={xray}
+              explode={explode}
+            />
+          </Suspense>
+          <div className="toolbar">
+            <button className={`chip ${open ? 'on' : ''}`} onClick={() => setOpen(!open)}>{open ? 'Cerrar' : 'Abrir'} puertas</button>
+            <button className={`chip ${dims ? 'on' : ''}`} onClick={() => setDims(!dims)}>Medidas</button>
+            <button className={`chip ${xray ? 'on' : ''}`} onClick={() => setXray(!xray)} title="Ver por dentro">Rayos X</button>
+            <button className={`chip ${explode ? 'on' : ''}`} onClick={() => setExplode(!explode)} title="Separar las piezas">Despiezar</button>
+            <div className="seg">
+              {(['dia', 'tarde', 'noche'] as LightMode[]).map((l) => (
+                <button key={l} className={light === l ? 'on' : ''} onClick={() => setLight(l)}>{l === 'dia' ? '☀︎ Día' : l === 'tarde' ? '◐ Tarde' : '☾ Noche'}</button>
+              ))}
+            </div>
+            {project.modules.length > 0 && <button className="chip" onClick={() => setAr(true)}>📱 Realidad aumentada</button>}
+          </div>
+          {project.modules.length > 0 && (
+            <div className="stats">
+              <div className="stat"><span>Piezas</span><b className="mono">{result.pieceCount}</b></div>
+              <div className="stat"><span>Hojas</span><b className="mono">{boardSheets}</b></div>
+              <div className="stat"><span>Cubrecanto</span><b className="mono">{result.edgeMeters} m</b></div>
+              {errors > 0 && <div className="stat" style={{ color: 'var(--err)' }}><span>Revisar</span><b>{errors} error{errors > 1 ? 'es' : ''}</b></div>}
+            </div>
+          )}
+        </section>
+
+        {/* Panel derecho: resultados */}
+        <aside className={`panel right ${mtab === 'datos' ? 'show' : ''}`}>
+          <div className="tabs">
+            <button className={`tab ${tab === 'presupuesto' ? 'on' : ''}`} onClick={() => setTab('presupuesto')}>Presupuesto</button>
+            <button className={`tab ${tab === 'despiece' ? 'on' : ''}`} onClick={() => setTab('despiece')}>Despiece</button>
+            <button className={`tab ${tab === 'corte' ? 'on' : ''}`} onClick={() => setTab('corte')}>Plano de corte</button>
+            <button className={`tab ${tab === 'avisos' ? 'on' : ''}`} onClick={() => setTab('avisos')}>
+              Avisos{result.warnings.length > 0 && <span className={`badge count ${errors ? 'accent' : ''}`}>{result.warnings.length}</span>}
+            </button>
+          </div>
+          <div className="tabbody">
+            {project.modules.length === 0 ? (
+              <p className="muted">Agrega un mueble para ver los resultados.</p>
+            ) : (
+              <>
+                {tab === 'presupuesto' && <Budget project={project} result={result} />}
+                {tab === 'despiece' && <CutList project={project} result={result} />}
+                {tab === 'corte' && <CutPlan result={result} />}
+                {tab === 'avisos' && <Warnings warnings={result.warnings} />}
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      <nav className="mobile-tabs">
+        <button className={mtab === 'diseno' ? 'on' : ''} onClick={() => setMtab('diseno')}>Diseño</button>
+        <button className={mtab === 'vista' ? 'on' : ''} onClick={() => setMtab('vista')}>3D</button>
+        <button className={mtab === 'datos' ? 'on' : ''} onClick={() => setMtab('datos')}>Cortes y precio</button>
+      </nav>
+
+      {ar && <ARViewer modules={project.modules} partsByModule={result.partsByModule} boards={catalog.boards} backs={catalog.backs} title={project.name} countertop={project.countertopColor} onClose={() => setAr(false)} />}
+      {refBig && project.referenceImage && (
+        <div className="modal-back" onClick={() => setRefBig(false)}>
+          <img src={project.referenceImage} alt="Referencia" style={{ maxWidth: '95vw', maxHeight: '90vh', borderRadius: 12, background: '#fff' }} />
+        </div>
+      )}
+      {libOpen && <Library projectId={project.id} onClose={() => setLibOpen(false)} />}
+    </>
+  );
+}

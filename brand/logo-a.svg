@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 160">
+  <g transform="translate(20,18)">
+    <polygon points="62,0 124,34 62,68 0,34" fill="#E9C9A0"/>
+    <polygon points="0,34 62,68 62,124 0,90" fill="#C8935A"/>
+    <polygon points="124,34 62,68 62,124 124,90" fill="#A8743F"/>
+    <polygon points="62,68 124,34 124,42 62,76" fill="#F26B1D"/>
+    <polygon points="0,34 62,68 62,76 0,42" fill="#FF8A3D"/>
+  </g>
+  <text x="170" y="98" font-family="Montserrat, Arial, Helvetica, sans-serif" font-weight="800" font-size="72" fill="#1F2A30" letter-spacing="-2">kanto</text>
+  <text x="394" y="98" font-family="Montserrat, Arial, Helvetica, sans-serif" font-weight="800" font-size="72" fill="#F26B1D">3D</text>
+  <text x="172" y="128" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#6B7780" letter-spacing="3">DISEÑA · VENDE · FABRICA</text>
+</svg>
