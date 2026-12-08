@@ -1,5 +1,5 @@
 // Kanto 3D · service worker: la app abre sin internet después de la primera visita
-const CACHE = 'kanto3d-v1';
+const CACHE = 'kanto3d-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png'];
 
 self.addEventListener('install', (e) => {

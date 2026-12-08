@@ -7,7 +7,11 @@ import { fetchShared, respondShared, type SharedPayload } from '../lib/share';
 import { cloudEnabled } from '../lib/supabase';
 import { normalizePhone } from '../lib/whatsapp';
 
-const Viewer3D = lazy(() => import('../components/Viewer3D'));
+const Viewer3D = lazy(() => import('../components/Viewer3D').catch((e) => {
+  const last = Number(sessionStorage.getItem('kanto-reload') ?? 0);
+  if (Date.now() - last > 10_000) { sessionStorage.setItem('kanto-reload', String(Date.now())); window.location.reload(); }
+  throw e;
+}));
 const TIERS: Tier[] = ['basico', 'estandar', 'premium'];
 
 export function ClientPage({ token }: { token: string }) {

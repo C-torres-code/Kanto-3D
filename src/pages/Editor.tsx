@@ -10,7 +10,12 @@ import { COUNTERTOPS, computeProject, findBoard } from '../engine';
 import type { LightMode } from '../components/Viewer3D';
 import { useCatalog, useStore } from '../store';
 
-const Viewer3D = lazy(() => import('../components/Viewer3D'));
+// si el archivo del 3D no carga (versión vieja en caché), se recarga la página una vez
+const Viewer3D = lazy(() => import('../components/Viewer3D').catch((e) => {
+  const last = Number(sessionStorage.getItem('kanto-reload') ?? 0);
+  if (Date.now() - last > 10_000) { sessionStorage.setItem('kanto-reload', String(Date.now())); window.location.reload(); }
+  throw e;
+}));
 
 type RightTab = 'despiece' | 'corte' | 'presupuesto' | 'avisos';
 type MobileTab = 'diseno' | 'vista' | 'datos';
