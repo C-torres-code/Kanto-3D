@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { ARViewer } from '../components/ARViewer';
 import { Budget } from '../components/Budget';
+import { ProjectorMode } from '../components/ProjectorMode';
 import { TraceMode } from '../components/TraceMode';
 import { CutList } from '../components/CutList';
 import { CutPlan } from '../components/CutPlan';
@@ -41,6 +42,12 @@ export function Editor({ projectId }: { projectId: string }) {
   const [explode, setExplode] = useState(false);
   const [refBig, setRefBig] = useState(false);
   const [trace, setTrace] = useState(false);
+  const [projector, setProjector] = useState(false);
+  // paneles desplegables (se recuerda en este equipo)
+  const [leftOpen, setLeftOpen] = useState(() => localStorage.getItem('kanto-left') !== '0');
+  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('kanto-right') !== '0');
+  const toggleLeft = () => setLeftOpen((v) => { try { localStorage.setItem('kanto-left', v ? '0' : '1'); } catch { /* */ } return !v; });
+  const toggleRight = () => setRightOpen((v) => { try { localStorage.setItem('kanto-right', v ? '0' : '1'); } catch { /* */ } return !v; });
 
   const result = useMemo(
     () => (project ? computeProject(project, catalog) : null),
@@ -63,9 +70,9 @@ export function Editor({ projectId }: { projectId: string }) {
 
   return (
     <>
-      <div className="editor">
+      <div className={`editor ${leftOpen ? '' : 'hide-left'} ${rightOpen ? '' : 'hide-right'}`}>
         {/* Panel izquierdo: diseño */}
-        <aside className={`panel ${mtab === 'diseno' ? 'show' : ''}`}>
+        <aside className={`panel ${mtab === 'diseno' ? 'show' : ''} ${leftOpen ? '' : 'collapsed'}`}>
           <div className="panel-h">
             <button className="iconbtn" onClick={() => go({ name: 'projects' })} title="Volver">←</button>
             <input className="input" value={project.name} onChange={(e) => updateProject(project.id, { name: e.target.value })} style={{ fontWeight: 700 }} />
@@ -118,6 +125,8 @@ export function Editor({ projectId }: { projectId: string }) {
 
         {/* Centro: 3D */}
         <section className={`viewer ${mtab === 'vista' ? 'show' : ''}`}>
+          <button className="edge-toggle left" onClick={toggleLeft} title={leftOpen ? 'Ocultar el panel de diseño' : 'Mostrar el panel de diseño'}>{leftOpen ? '‹' : '›'}</button>
+          <button className="edge-toggle right" onClick={toggleRight} title={rightOpen ? 'Ocultar presupuesto y cortes' : 'Mostrar presupuesto y cortes'}>{rightOpen ? '›' : '‹'}</button>
           <Suspense fallback={<div className="pad muted">Cargando 3D…</div>}>
             <Viewer3D
               modules={project.modules}
@@ -147,6 +156,7 @@ export function Editor({ projectId }: { projectId: string }) {
             </div>
             {project.modules.length > 0 && <button className="chip" onClick={() => setAr(true)}>📱 Realidad aumentada</button>}
             {project.modules.length > 0 && <button className="chip" onClick={() => setTrace(true)}>🎯 Calco en pared</button>}
+            {project.modules.length > 0 && <button className="chip" onClick={() => setProjector(true)}>📽 Proyector</button>}
           </div>
           {project.modules.length > 0 && (
             <div className="stats">
@@ -159,7 +169,7 @@ export function Editor({ projectId }: { projectId: string }) {
         </section>
 
         {/* Panel derecho: resultados */}
-        <aside className={`panel right ${mtab === 'datos' ? 'show' : ''}`}>
+        <aside className={`panel right ${mtab === 'datos' ? 'show' : ''} ${rightOpen ? '' : 'collapsed'}`}>
           <div className="tabs">
             <button className={`tab ${tab === 'presupuesto' ? 'on' : ''}`} onClick={() => setTab('presupuesto')}>Presupuesto</button>
             <button className={`tab ${tab === 'despiece' ? 'on' : ''}`} onClick={() => setTab('despiece')}>Despiece</button>
@@ -190,6 +200,7 @@ export function Editor({ projectId }: { projectId: string }) {
       </nav>
 
       {ar && <ARViewer modules={project.modules} partsByModule={result.partsByModule} boards={catalog.boards} backs={catalog.backs} title={project.name} countertop={project.countertopColor} onClose={() => setAr(false)} />}
+      {projector && <ProjectorMode modules={project.modules} partsByModule={result.partsByModule} boards={catalog.boards} selectedId={selectedId} title={project.name} onClose={() => setProjector(false)} />}
       {trace && <TraceMode modules={project.modules} partsByModule={result.partsByModule} boards={catalog.boards} selectedId={selectedId} title={project.name} onClose={() => setTrace(false)} />}
       {refBig && project.referenceImage && (
         <div className="modal-back" onClick={() => setRefBig(false)}>
