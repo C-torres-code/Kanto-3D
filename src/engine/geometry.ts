@@ -82,6 +82,7 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
   const warn = (level: Warning['level'], message: string) => warnings.push({ level, moduleName: m.name, message });
 
   if (m.kind === 'electro') return { parts, hardware: hw, warnings }; // nevera / lavadora: solo se dibuja
+  if (m.corner) return buildCornerL(m, board, back, settings);
 
   const handles = m.handle !== 'sin';
   const t = board.thickness;
@@ -400,4 +401,131 @@ export function addHardware(a: HardwareCount, b: HardwareCount): HardwareCount {
     slidingDoors: a.slidingDoors + b.slidingDoors,
     slidingRail: a.slidingRail + b.slidingRail,
   };
+}
+
+/** Rectángulos que ocupa el mueble en planta (coordenadas locales x, z). El esquinero en L ocupa dos. */
+export function moduleFootprint(m: CabinetModule): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [[0, 0, m.width, m.depth]];
+  if (m.corner && m.corner.length > m.depth) {
+    const x0 = m.corner.side === 'right' ? m.width - m.depth : 0;
+    out.push([x0, m.depth, x0 + m.depth, m.corner.length]);
+  }
+  return out;
+}
+
+/** Largo mínimo del tramo que dobla en un esquinero en L */
+export function cornerMinLength(m: CabinetModule): number {
+  return m.depth + 200;
+}
+
+/** Esquinero en L de una sola pieza: un cuerpo que ocupa toda la esquina, con una puerta en cada cara.
+ *  Se arma para la punta derecha y se refleja si la esquina va a la izquierda. */
+function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
+  const parts: Part[] = [];
+  const hw = emptyHardware();
+  const warnings: Warning[] = [];
+  const warn = (level: Warning['level'], message: string) => warnings.push({ level, moduleName: m.name, message });
+  const t = board.thickness;
+  const hasBack = m.back !== 'sin';
+  const bt = hasBack ? back.thickness : 0;
+  const g = settings.doorGap;
+  const { width: W, height: H, depth: D } = m;
+  const L = Math.max(m.corner!.length, cornerMinLength(m));
+  const p = Math.max(0, m.plinth);
+  const yb = p;
+  const Hc = H - p;
+  const Hi = Hc - 2 * t;
+  const y0 = yb + t;
+  const topGap = frontTopGap(m, settings);
+  const handles = m.handle !== 'sin';
+  const X = W - D; // donde empieza el tramo que dobla
+  if (X < 200 || Hi <= 0) {
+    warn('error', 'El esquinero en L es muy angosto: el ancho debe ser al menos 20 cm más que el fondo.');
+    return { parts, hardware: hw, warnings };
+  }
+  const sec0 = m.columns[0]?.sections[0];
+  const shelves = sec0?.shelves ?? (Hi > 900 ? 2 : 1);
+  const glass = !!sec0?.glass;
+  let n = 0;
+  const add = (role: PartRole, name: string, size: [number, number, number], pos: [number, number, number], material: Part['material'], cut: Part['cut'], leg = false, group?: Part['group']): Part => {
+    const part: Part = { id: `${m.id}-${n++}`, moduleId: m.id, role, name, size, pos, material, cut, group };
+    if (leg) part.leg = true;
+    parts.push(part);
+    return part;
+  };
+
+  // Cuerpo
+  add('lateral', 'Lateral', [t, Hc, D - bt], [0, yb, bt], 'board', { length: Hc, width: D - bt, edges: E(true) });
+  add('lateral', 'Lateral (punta de la L)', [D - bt, Hc, t], [X, yb, L - t], 'board', { length: Hc, width: D - bt, edges: E(true) }, true);
+  for (const [role, name, y] of [['piso', 'Piso', yb], ['techo', 'Techo', H - t]] as const) {
+    add(role, `${name} en L (tramo largo)`, [W - bt - t, t, D - bt], [t, y, bt], 'board', { length: W - bt - t, width: D - bt, edges: E(true) });
+    add(role, `${name} en L (tramo corto)`, [D - bt, t, L - t - D], [X, y, D], 'board', { length: L - t - D, width: D - bt, edges: E(true) }, true);
+  }
+  // Parante en la esquina de adentro: ahí cierran las dos puertas
+  const postW = 80;
+  const railH = hasFrontRail(m) && topGap > 0 ? Math.max(40, topGap) : 0;
+  add('divisor', 'Parante de esquina', [t, Hi - railH, postW], [X, y0, D - postW], 'board', { length: Hi - railH, width: postW, edges: E(true) });
+  // Travesaño delantero arriba (con mesón)
+  if (hasFrontRail(m) && topGap > 0) {
+    const rh = railH;
+    add('travesano_frontal', 'Travesaño delantero', [X, rh, t], [t, H - t - rh, D - t], 'board', { length: X, width: rh, edges: E(true) });
+    add('travesano_frontal', 'Travesaño delantero', [t, rh, L - t - D], [X, H - t - rh, D], 'board', { length: L - t - D, width: rh, edges: E(true) }, true);
+  }
+  // Zócalo en las dos caras
+  if (p > 0) {
+    const zf = Math.max(bt, D - 50 - t);
+    const xf = X + 50;
+    add('zocalo', 'Zócalo', [xf + t, p, t], [0, 0, zf], 'board', { length: xf + t, width: p, edges: E() });
+    add('zocalo', 'Zócalo', [t, p, L - zf - t], [xf, 0, zf + t], 'board', { length: L - zf - t, width: p, edges: E() }, true);
+  }
+  // Fondos: uno contra cada pared
+  if (hasBack) {
+    const bh = Hc - 4;
+    add('fondo', 'Fondo', [W - 4, bh, bt], [2, yb + 2, 0], 'back', { length: bh, width: W - 4, edges: E() });
+    add('fondo', 'Fondo (pared del lado)', [bt, bh, L - bt - 2], [W - bt, yb + 2, bt], 'back', { length: bh, width: L - bt - 2, edges: E() }, true);
+  }
+  // Entrepaños en L (dos piezas)
+  const space = Hi;
+  for (let q = 1; q <= shelves; q++) {
+    const yy = y0 + (q * space) / (shelves + 1) - t / 2;
+    add('estante', 'Entrepaño en L (tramo largo)', [W - bt - t - 2, t, D - bt - SHELF_SETBACK], [t + 1, yy, bt], 'board', { length: W - bt - t - 2, width: D - bt - SHELF_SETBACK, edges: E(true) });
+    add('estante', 'Entrepaño en L (tramo corto)', [D - bt - SHELF_SETBACK - t, t, L - t - D + SHELF_SETBACK - 1], [X + t + SHELF_SETBACK, yy, D - SHELF_SETBACK], 'board', { length: L - t - D + SHELF_SETBACK - 1, width: D - bt - SHELF_SETBACK - t, edges: E(true) }, true);
+    hw.shelfSupports += 6;
+  }
+
+  // Puertas: una en la cara larga (bisagra afuera) y otra en la cara que dobla (bisagra en la punta)
+  const ft = glass ? 20 : t;
+  const fy0 = yb + g / 2;
+  const fy1 = H - topGap - g / 2;
+  const dh = fy1 - fy0;
+  const ax0 = g / 2;
+  const ax1 = X - ft - g / 2; // la puerta del tramo corto tapa la unión
+  const bz0 = D;
+  const bz1 = L - g / 2;
+  const doorA = add('puerta', glass ? 'Puerta de vidrio' : 'Puerta', [ax1 - ax0, dh, ft], [ax0, fy0, D], 'front', glass ? null : { length: dh, width: ax1 - ax0, edges: ALL }, false,
+    { id: `${m.id}-door-a`, type: 'door', hinge: 'left', pivot: [ax0, fy0, D] });
+  const doorB = add('puerta', glass ? 'Puerta de vidrio' : 'Puerta', [ft, dh, bz1 - bz0], [X - ft, fy0, bz0], 'front', glass ? null : { length: dh, width: bz1 - bz0, edges: ALL }, true,
+    { id: `${m.id}-door-b`, type: 'door', hinge: 'right', pivot: [X, fy0, bz1], face: 'x-' });
+  for (const d of [doorA, doorB]) {
+    const w = Math.max(d.size[0], d.size[2]);
+    if (glass) { d.glass = true; hw.glassArea += (w * dh) / 1e6; }
+    hw.hinges += hingesForDoor(dh);
+    if (handles) hw.handles += 1;
+    if (w < 250) warn('aviso', `Puerta de esquinero de ${Math.round(w)} mm: queda angosta, agranda el mueble.`);
+  }
+
+  // Reflejo para la esquina izquierda
+  if (m.corner!.side === 'left') {
+    for (const q of parts) {
+      q.pos = [W - q.pos[0] - q.size[0], q.pos[1], q.pos[2]];
+      if (q.group?.pivot) q.group.pivot = [W - q.group.pivot[0], q.group.pivot[1], q.group.pivot[2]];
+      if (q.group?.hinge) q.group.hinge = q.group.hinge === 'left' ? 'right' : 'left';
+      if (q.group?.face) q.group.face = q.group.face === 'x-' ? 'x+' : 'x-';
+    }
+  }
+
+  const count = (role: PartRole) => parts.filter((x) => x.role === role).length;
+  hw.screws += (count('piso') + count('techo') + count('divisor') + count('travesano_frontal')) * 8 + count('zocalo') * 4 + hw.hinges * 4 + hw.handles * 2;
+  if (p > 0) hw.legs += 6;
+  return { parts, hardware: hw, warnings };
 }

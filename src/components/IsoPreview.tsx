@@ -1,5 +1,5 @@
 import type { Board, CabinetModule, Room } from '../engine';
-import { findCountertop } from '../engine';
+import { findCountertop, moduleFootprint } from '../engine';
 
 /** Vista isométrica liviana (SVG) para miniaturas del catálogo y del generador */
 export function IsoPreview({ modules, boards, room, countertop, height = 160 }: { modules: CabinetModule[]; boards: Board[]; room?: Room; countertop?: string; height?: number }) {
@@ -10,18 +10,20 @@ export function IsoPreview({ modules, boards, room, countertop, height = 160 }: 
   const color = (id?: string) => boards.find((b) => b.id === id)?.color ?? '#cfc8bd';
   const ct = findCountertop(countertop).color;
 
-  const boxes = modules.map((m) => {
+  const boxes = modules.flatMap((m) => moduleFootprint(m).map(([a, b, c, d], k) => {
     const r = (m.position.rotY * Math.PI) / 180;
-    const pts = [[0, 0], [m.width, 0], [0, m.depth], [m.width, m.depth]].map(([x, z]) => [m.position.x + x * Math.cos(r) + z * Math.sin(r), m.position.z - x * Math.sin(r) + z * Math.cos(r)]);
+    const pts = [[a, b], [c, b], [a, d], [c, d]].map(([x, z]) => [m.position.x + x * Math.cos(r) + z * Math.sin(r), m.position.z - x * Math.sin(r) + z * Math.cos(r)]);
     const x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0]));
     const z0 = Math.min(...pts.map((p) => p[1])), z1 = Math.max(...pts.map((p) => p[1]));
     const y0 = m.position.y, y1 = m.position.y + m.height + (m.extras?.countertop ? 30 : 0);
-    const rot = ((m.position.rotY % 360) + 360) % 360;
-    const facing: 'z' | 'x-' | 'none' = rot === 0 ? 'z' : rot === 270 ? 'x-' : 'none';
+    // hacia dónde mira el frente (el tramo que dobla del esquinero en L mira de lado)
+    const [lx, lz] = k === 0 ? [0, 1] : m.corner?.side === 'right' ? [-1, 0] : [1, 0];
+    const nx = Math.round(lx * Math.cos(r) + lz * Math.sin(r)), nz = Math.round(-lx * Math.sin(r) + lz * Math.cos(r));
+    const facing: 'z' | 'x-' | 'none' = nz === 1 ? 'z' : nx === -1 ? 'x-' : 'none';
     const body = m.kind === 'electro' ? '#c3c8cc' : color(m.boardId);
     const front = m.kind === 'electro' ? '#b5bbc0' : color(m.frontBoardId ?? m.boardId);
     return { m, x0, x1, y0, y1, z0, z1, facing, body, front, top: m.extras?.countertop ? ct : body };
-  });
+  }));
   boxes.sort((a, b) => (-(a.x0 + a.x1) / 2 + (a.y0 + a.y1) / 2 + (a.z0 + a.z1) / 2) - (-(b.x0 + b.x1) / 2 + (b.y0 + b.y1) / 2 + (b.z0 + b.z1) / 2));
 
   const all: [number, number][] = [];

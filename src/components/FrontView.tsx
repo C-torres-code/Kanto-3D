@@ -14,8 +14,8 @@ export function FrontView({ module: m, parts, color = '#e9e4dc', frontColor = '#
   const pad = dims ? 70 : 10;
   const W = m.width;
   const H = m.height;
-  const fronts = parts.filter((p) => (p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'tapa_ciega' || p.role === 'corrediza') && !p.name.includes('interno'));
-  const carcass = parts.filter((p) => ['lateral', 'divisor', 'piso', 'techo', 'travesano', 'travesano_frontal', 'estante_fijo', 'estante', 'zocalo'].includes(p.role));
+  const fronts = parts.filter((p) => (p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'tapa_ciega' || p.role === 'corrediza') && !p.name.includes('interno') && !p.leg);
+  const carcass = parts.filter((p) => ['lateral', 'divisor', 'piso', 'techo', 'travesano', 'travesano_frontal', 'estante_fijo', 'estante', 'zocalo'].includes(p.role) && !p.leg);
   const y = (v: number) => H - v; // SVG va hacia abajo
   const fs = Math.max(W, H) / 22;
 

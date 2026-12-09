@@ -121,8 +121,9 @@ export function finishQuantities(project: Project): FinishQuantities {
   let led = 0;
   let linear = 0;
   for (const m of project.modules) {
-    if (m.kind !== 'electro') linear += m.width / 1000;
-    if (m.extras?.countertop) countertop += m.width / 1000;
+    const legLen = m.corner ? Math.max(0, m.corner.length - m.depth) : 0; // tramo que dobla del esquinero en L
+    if (m.kind !== 'electro') linear += (m.width + legLen) / 1000;
+    if (m.extras?.countertop) countertop += (m.width + legLen) / 1000;
     if (m.extras?.led) led += Math.max(0, m.width - 40) / 1000;
   }
   return { countertopMeters: Math.round(countertop * 100) / 100, ledMeters: Math.round(led * 100) / 100, linearMeters: Math.round(linear * 100) / 100 };

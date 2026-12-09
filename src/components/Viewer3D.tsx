@@ -2,7 +2,7 @@ import { ContactShadows, Edges, Html, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
+import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
 import { marbleTexture, woodTexture } from '../lib/woodTexture';
 import { useStore } from '../store';
 
@@ -29,7 +29,7 @@ const MM = 0.001;
 /** Caja que ocupa un módulo en el mundo (mm), aplicando el giro */
 function worldBox(m: CabinetModule) {
   const r = (m.position.rotY * Math.PI) / 180;
-  const pts = [[0, 0], [m.width, 0], [0, m.depth], [m.width, m.depth]].map(([x, z]) => [
+  const pts = moduleFootprint(m).flatMap(([a, b, c, d]) => [[a, b], [c, b], [a, d], [c, d]]).map(([x, z]) => [
     m.position.x + x * Math.cos(r) + z * Math.sin(r),
     m.position.z - x * Math.sin(r) + z * Math.cos(r),
   ]);
@@ -236,6 +236,11 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, showDims, on
           <Html position={[m.width + 40, m.height / 2, m.depth]} center zIndexRange={[10, 0]}>
             <div className={`dimtag ${selected ? 'sel' : ''}`}>{m.height}</div>
           </Html>
+          {m.corner && (
+            <Html position={[m.corner.side === 'right' ? m.width - m.depth / 2 : m.depth / 2, m.height + 40, m.corner.length]} center zIndexRange={[10, 0]}>
+              <div className={`dimtag ${selected ? 'sel' : ''}`}>{m.corner.length}</div>
+            </Html>
+          )}
         </>
       )}
     </group>

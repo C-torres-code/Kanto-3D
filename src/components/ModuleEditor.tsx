@@ -63,6 +63,23 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
         <NumField label="Alto" value={m.height} min={150} max={3000} onChange={(v) => set({ height: v as number })} />
         <NumField label="Fondo" value={m.depth} min={100} max={1200} onChange={(v) => set({ depth: v as number })} />
       </div>
+      {(m.kind === 'bajo' || m.kind === 'alto') && (
+        <div className="grid2">
+          <label className="field"><span>Forma</span>
+            <select className="input" value={m.corner ? m.corner.side : 'recto'} onChange={(e) => {
+              const v = e.target.value;
+              set({ corner: v === 'recto' ? undefined : { side: v as 'left' | 'right', length: m.corner?.length ?? m.width } });
+            }}>
+              <option value="recto">Recto</option>
+              <option value="right">Esquinero en L (dobla a la derecha)</option>
+              <option value="left">Esquinero en L (dobla a la izquierda)</option>
+            </select>
+          </label>
+          {m.corner && (
+            <NumField label="Largo en la otra pared" suffix="desde la pared" value={m.corner.length} min={m.depth + 200} max={2000} onChange={(v) => set({ corner: { ...m.corner!, length: v as number } })} />
+          )}
+        </div>
+      )}
       <div className="grid3">
         <NumField label="Zócalo" value={m.plinth} min={0} max={200} onChange={(v) => set({ plinth: v as number })} />
         <NumField label="Posición X" value={m.position.x} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, x: v as number } })} />

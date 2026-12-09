@@ -81,6 +81,13 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
                   <option value="normal">Puertas</option><option value="vidrio">Vidrio con marco negro</option><option value="ninguno">Sin alacenas</option>
                 </select>
               </label>
+              {(k.shape === 'L' || k.shape === 'U') && (
+                <label className="field"><span>Esquina</span>
+                  <select className="input" value={k.corner ?? 'L'} onChange={(e) => setKk({ corner: e.target.value as KitchenOptions['corner'] })}>
+                    <option value="L">Mueble en L (una sola pieza)</option><option value="ciego">Esquinero ciego con relleno</option>
+                  </select>
+                </label>
+              )}
             </div>
             <div className="row wrap">
               <label className="check"><input type="checkbox" checked={k.uppersToCeiling} onChange={(e) => setKk({ uppersToCeiling: e.target.checked })} /> Alacenas hasta el techo</label>

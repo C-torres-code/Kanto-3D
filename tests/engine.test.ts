@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -153,21 +153,25 @@ test('snapshot del cliente no lleva precios de costo', async () => {
 });
 
 
-// caja que ocupa un módulo en el mundo (aplicando el giro)
-function worldBox(m: CabinetModule) {
+// cajas que ocupa un módulo en el mundo (aplicando el giro); el esquinero en L ocupa dos
+function worldBoxes(m: CabinetModule) {
   const r = (m.position.rotY * Math.PI) / 180;
-  const pts: [number, number][] = [[0, 0], [m.width, 0], [0, m.depth], [m.width, m.depth]].map(([x, z]) => [
-    m.position.x + x * Math.cos(r) + z * Math.sin(r),
-    m.position.z - x * Math.sin(r) + z * Math.cos(r),
-  ]);
-  const xs = pts.map((p) => p[0]);
-  const zs = pts.map((p) => p[1]);
-  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), y0: m.position.y, y1: m.position.y + m.height };
+  return moduleFootprint(m).map(([a, b, c, d]) => {
+    const pts: [number, number][] = [[a, b], [c, b], [a, d], [c, d]].map(([x, z]) => [
+      m.position.x + x * Math.cos(r) + z * Math.sin(r),
+      m.position.z - x * Math.sin(r) + z * Math.cos(r),
+    ]);
+    const xs = pts.map((p) => p[0]);
+    const zs = pts.map((p) => p[1]);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), y0: m.position.y, y1: m.position.y + m.height };
+  });
 }
-function overlaps(a: ReturnType<typeof worldBox>, b: ReturnType<typeof worldBox>) {
+type Box = ReturnType<typeof worldBoxes>[number];
+function overlaps(a: Box, b: Box) {
   const e = 0.5;
   return a.x0 < b.x1 - e && b.x0 < a.x1 - e && a.z0 < b.z1 - e && b.z0 < a.z1 - e && a.y0 < b.y1 - e && b.y0 < a.y1 - e;
 }
+const hitsAny = (a: Box, bs: Box[]) => bs.some((b) => overlaps(a, b));
 const kitchenBase = { height: 2400, fridge: 700, tower: true, uppers: 'normal' as const, uppersToCeiling: false, handle: 'barra' as const, led: true, boardId: 'tm-blanco-rh', backId: 'fondo-blanco-3' };
 
 test('generador de cocinas: llena la pared, sin choques y dentro del espacio', () => {
@@ -176,22 +180,24 @@ test('generador de cocinas: llena la pared, sin choques y dentro del espacio', (
     { shape: 'lineal' as const, wallA: 2400, tower: false, fridge: 600 },
     { shape: 'L' as const, wallA: 4000, wallB: 3000 },
     { shape: 'U' as const, wallA: 3600, wallB: 2800, wallC: 2800 },
+    { shape: 'L' as const, wallA: 4000, wallB: 3000, corner: 'ciego' as const },
+    { shape: 'U' as const, wallA: 3600, wallB: 2800, wallC: 2800, corner: 'ciego' as const },
     { shape: 'paralela' as const, wallA: 3200, wallC: 3200, roomDepth: 2400 },
     { shape: 'isla' as const, wallA: 4800, roomDepth: 3600, islandLength: 2200 },
   ];
   for (const c of cases) {
     const r = generateKitchen({ ...kitchenBase, ...c });
     assert.ok(r.modules.length > 3, `${c.shape} genera módulos`);
-    const boxes = r.modules.map(worldBox);
+    const boxes = r.modules.map(worldBoxes);
     const B = c.wallB ?? 0;
-    for (const b of boxes) {
+    for (const b of boxes.flat()) {
       assert.ok(b.x0 >= -0.5 && b.x1 <= c.wallA + 0.5, `${c.shape}: dentro en X (${b.x0}..${b.x1})`);
       assert.ok(b.z0 >= -0.5, `${c.shape}: no atraviesa la pared A`);
       if (c.shape === 'L' || c.shape === 'U') assert.ok(b.z1 <= Math.max(B, c.wallC ?? 0) + 0.5, `${c.shape}: dentro en Z`);
       assert.ok(b.y1 <= 2400 + 0.5, `${c.shape}: bajo el techo`);
     }
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-      assert.ok(!overlaps(boxes[i], boxes[j]), `${c.shape}: choque entre ${r.modules[i].name} y ${r.modules[j].name}`);
+      assert.ok(!boxes[i].some((b) => hitsAny(b, boxes[j])), `${c.shape}: choque entre ${r.modules[i].name} y ${r.modules[j].name}`);
     }
     // la pared A queda llena en la parte baja
     const baseA = r.modules.filter((m) => (m.wall === 'A') && m.position.y === 0);
@@ -336,31 +342,69 @@ function partWorld(m: CabinetModule, p: { pos: [number, number, number]; size: [
 }
 
 test('esquinas en L y U: ningún frente choca con otro mueble ni queda tapado', () => {
-  for (const c of [{ shape: 'L' as const, wallA: 4000, wallB: 3000 }, { shape: 'U' as const, wallA: 3800, wallB: 2800, wallC: 2800 }]) {
+  const cases = [
+    { shape: 'L' as const, wallA: 4000, wallB: 3000 },
+    { shape: 'U' as const, wallA: 3800, wallB: 2800, wallC: 2800 },
+    { shape: 'L' as const, wallA: 4000, wallB: 3000, corner: 'ciego' as const },
+    { shape: 'U' as const, wallA: 3800, wallB: 2800, wallC: 2800, corner: 'ciego' as const },
+  ];
+  for (const c of cases) {
     const r = generateKitchen({ ...kitchenBase, ...c });
     assert.equal(r.warnings.length, 0, r.warnings.join(' | '));
     const res = computeProject({ ...newProject('k'), modules: r.modules }, catalog);
-    const bodies = r.modules.map((m) => ({ m, b: worldBox(m) }));
+    const bodies = r.modules.map((m) => ({ m, b: worldBoxes(m) }));
     for (const m of r.modules) {
       for (const p of res.partsByModule[m.id]) {
         if (!['puerta', 'frente_cajon', 'tapa_ciega', 'relleno'].includes(p.role)) continue;
         const f = partWorld(m, p);
         for (const o of bodies) {
           if (o.m.id === m.id) continue;
-          assert.ok(!overlaps(f, o.b), `${c.shape}: ${p.name} de ${m.name} choca con ${o.m.name}`);
+          assert.ok(!hitsAny(f, o.b), `${c.shape}: ${p.name} de ${m.name} choca con ${o.m.name}`);
         }
         // puertas: el espacio frente a ellas (5 cm) debe estar libre de otros muebles para abrir
         if (p.role === 'puerta') {
           const r2 = (m.position.rotY * Math.PI) / 180;
-          const nx = Math.sin(r2), nz = Math.cos(r2); // dirección hacia el frente
+          const [lx, lz] = p.group?.face === 'x-' ? [-1, 0] : p.group?.face === 'x+' ? [1, 0] : [0, 1];
+          const nx = lx * Math.cos(r2) + lz * Math.sin(r2), nz = -lx * Math.sin(r2) + lz * Math.cos(r2); // dirección hacia el frente
           const sweep = { ...f, x0: f.x0 + Math.min(0, nx * 50), x1: f.x1 + Math.max(0, nx * 50), z0: f.z0 + Math.min(0, nz * 50), z1: f.z1 + Math.max(0, nz * 50) };
-          for (const o of bodies) if (o.m.id !== m.id) assert.ok(!overlaps(sweep, o.b), `${c.shape}: la ${p.name} de ${m.name} no puede abrir por ${o.m.name}`);
+          for (const o of bodies) if (o.m.id !== m.id) assert.ok(!hitsAny(sweep, o.b), `${c.shape}: la ${p.name} de ${m.name} no puede abrir por ${o.m.name}`);
         }
       }
     }
-    assert.ok(r.modules.some((m) => m.name === 'Bajo esquinero'));
-    assert.ok(r.modules.some((m) => (m.extras?.fillerLeft ?? 0) > 0));
+    if (c.corner === 'ciego') {
+      assert.ok(r.modules.some((m) => m.name === 'Bajo esquinero'));
+      assert.ok(r.modules.some((m) => (m.extras?.fillerLeft ?? 0) > 0));
+    } else {
+      assert.ok(r.modules.some((m) => m.name === 'Esquinero en L' && m.corner));
+      assert.ok(!r.modules.some((m) => (m.extras?.fillerLeft ?? 0) > 0 || (m.extras?.fillerRight ?? 0) > 0), 'sin rellenos con esquinero en L');
+    }
   }
+});
+
+test('esquinero en L: una sola pieza que llena la esquina, sin espacios', () => {
+  const r = generateKitchen({ ...kitchenBase, shape: 'L', wallA: 3600, wallB: 2800 });
+  for (const level of [0, UP_Y]) {
+    const corner = r.modules.find((m) => m.corner && m.position.y === level)!;
+    assert.ok(corner, `hay esquinero en L a ${level}`);
+    const cb = worldBoxes(corner);
+    // ocupa la esquina: llega a la pared A (z=0) y a la pared B (x=3600)
+    assert.ok(cb.some((b) => b.z0 <= 0.5 && b.x1 >= 3600 - 0.5));
+    // el tramo que dobla llega hasta donde empieza el primer mueble de la pared B
+    const legEnd = Math.max(...cb.map((b) => b.z1));
+    const firstB = Math.min(...r.modules.filter((m) => m.wall === 'B' && Math.abs(m.position.y - level) < 400 && !m.extras?.hood).map((m) => Math.min(...worldBoxes(m).map((b) => b.z0))));
+    assert.ok(Math.abs(legEnd - firstB) < 0.5, `sin espacio: tramo hasta ${legEnd}, pared B desde ${firstB}`);
+    const { parts, warnings } = buildModule(corner, board, back, DEFAULT_SETTINGS);
+    assert.equal(warnings.filter((w) => w.level === 'error').length, 0);
+    const doors = parts.filter((p) => p.role === 'puerta');
+    assert.equal(doors.length, 2, 'una puerta en cada cara');
+    assert.ok(doors.some((d) => d.group?.face), 'una puerta mira hacia la otra pared');
+    // las dos puertas no se cruzan
+    assert.ok(!overlaps(partWorld(corner, doors[0]), partWorld(corner, doors[1])));
+  }
+  const res = computeProject({ ...newProject('k'), modules: r.modules }, catalog);
+  // el mesón cuenta también el tramo que dobla
+  const ct = r.modules.filter((m) => m.extras?.countertop).reduce((s, m) => s + m.width + (m.corner ? m.corner.length - m.depth : 0), 0) / 1000;
+  assert.ok(Math.abs(res.finishes.countertopMeters - Math.round(ct * 100) / 100) < 0.011);
 });
 
 test('frentes bajo mesón empiezan 50 mm más abajo', () => {

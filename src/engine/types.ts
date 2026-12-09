@@ -125,6 +125,9 @@ export interface CabinetModule {
   topGap?: number; // luz entre el borde superior y los frentes (mm); vacío = automático
   frontRail?: boolean; // travesaño delantero arriba (los frentes bajan); vacío = sí en muebles con mesón
   wall?: string; // pared a la que pertenece (A, B, C, isla)
+  /** Esquinero en L (una sola pieza): el mueble sigue por la otra pared.
+   *  side: punta donde dobla (derecha o izquierda); length: cuánto ocupa en la otra pared, medido desde la pared de atrás */
+  corner?: { side: 'left' | 'right'; length: number };
 }
 
 export interface RoomWall {
@@ -209,7 +212,8 @@ export interface Part {
   pos: [number, number, number]; // esquina mínima (x, y, z) en coordenadas del módulo
   material: 'board' | 'front' | 'back' | 'metal';
   cut: { length: number; width: number; edges: Edges } | null; // null = no se corta (no pasa)
-  group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number };
+  group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+' };
+  leg?: boolean; // pieza del tramo que dobla (esquinero en L)
 }
 
 /** Pieza de la lista de cortes (agrupada) */

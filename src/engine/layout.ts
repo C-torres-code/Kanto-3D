@@ -14,6 +14,9 @@ export const BLIND_BASE = BASE_D + FRONT_T + CORNER_FILLER; // zona ciega abajo 
 export const BLIND_UP = UP_D + FRONT_T + CORNER_FILLER; // zona ciega arriba (398)
 export const CORNER_BASE_W = 1080;
 export const CORNER_UP_W = 800;
+// esquinero en L de una sola pieza: lo que ocupa en cada pared, medido desde la esquina
+export const CORNER_L_BASE = 950;
+export const CORNER_L_UP = 650;
 
 export interface KitchenOptions {
   shape: RoomShape;
@@ -33,6 +36,8 @@ export interface KitchenOptions {
   frontBoardId?: string;
   upperFrontBoardId?: string;
   backId: string;
+  /** Cómo se resuelve la esquina en L y U: un solo mueble en L (por defecto) o esquinero ciego */
+  corner?: 'L' | 'ciego';
 }
 
 export interface LayoutResult {
@@ -143,6 +148,14 @@ function cornerUpper(ctx: Ctx, blind: 'left' | 'right', o: KitchenOptions) {
   return mod(ctx, 'alto', 'Alacena esquinera', CORNER_UP_W, upperHeight(o), UP_D, [], { led: o.led }, o.upperFrontBoardId, blind === 'right' ? [doorCol, blindCol] : [blindCol, doorCol]);
 }
 
+/** Esquinero en L: un solo mueble que ocupa toda la esquina, con puerta en cada cara */
+function cornerLBase(ctx: Ctx, side: 'left' | 'right') {
+  return { ...mod(ctx, 'bajo', 'Esquinero en L', CORNER_L_BASE, BASE_H, BASE_D, [sec('puertas', 2, 'auto', { shelves: 1 })], { countertop: true }), corner: { side, length: CORNER_L_BASE } };
+}
+function cornerLUpper(ctx: Ctx, side: 'left' | 'right', o: KitchenOptions) {
+  return { ...mod(ctx, 'alto', 'Alacena esquinera en L', CORNER_L_UP, upperHeight(o), UP_D, [sec('puertas', 2, 'auto', { shelves: upperHeight(o) > 900 ? 2 : 1, glass: o.uppers === 'vidrio' })], { led: o.led }, o.upperFrontBoardId), corner: { side, length: CORNER_L_UP } };
+}
+
 /** Alacenas sobre una pared; deja la campana donde va la estufa */
 function upperRun(ctx: Ctx, wall: WallId, start: number, length: number, o: KitchenOptions, hoodCenter: number | null) {
   if (o.uppers === 'ninguno' || length < 300) return;
@@ -212,6 +225,20 @@ export function generateKitchen(o: KitchenOptions): LayoutResult {
       if (zBack + 300 + 600 > roomDepth) warnings.push('La cocina tiene poco fondo para la isla: deja al menos 1 m de paso.');
       place(ctx, 'I', (A - len) / 2, mod(ctx, 'bajo', 'Isla', len, BASE_H, BASE_D, [sec('cajones', 3)], { countertop: true, cooktop: true, overhang: 300 }), 0, zBack);
     }
+  } else if (o.shape === 'L' && o.corner !== 'ciego') {
+    const B = o.wallB ?? 2400;
+    walls.push({ id: 'B', length: B });
+    const used = towerAndFridge(ctx, 'A', 0, o);
+    // pared A: muebles + esquinero en L que sigue por la pared B
+    baseRun(ctx, 'A', used, A - used - CORNER_L_BASE, { sink: true }, warnings, 'A');
+    place(ctx, 'A', A - CORNER_L_BASE, cornerLBase(ctx, 'right'));
+    if (o.uppers !== 'ninguno') {
+      upperRun(ctx, 'A', used, A - used - CORNER_L_UP, o, null);
+      place(ctx, 'A', A - CORNER_L_UP, cornerLUpper(ctx, 'right', o), UP_Y);
+    }
+    // pared B: empieza donde termina el esquinero, sin espacios
+    const cook = baseRun(ctx, 'B', CORNER_L_BASE, B - CORNER_L_BASE, { cooktop: true }, warnings, 'B');
+    upperRun(ctx, 'B', CORNER_L_UP, B - CORNER_L_UP, o, cook);
   } else if (o.shape === 'L') {
     const B = o.wallB ?? 2400;
     walls.push({ id: 'B', length: B });
@@ -231,6 +258,27 @@ export function generateKitchen(o: KitchenOptions): LayoutResult {
     from = ctx.modules.length;
     upperRun(ctx, 'B', BLIND_UP, B - BLIND_UP, o, cook);
     addFiller(ctx, from, 'fillerLeft', 'first');
+  } else if (o.shape === 'U' && o.corner !== 'ciego') {
+    const B = o.wallB ?? 2400;
+    const C = o.wallC ?? 2400;
+    walls.push({ id: 'B', length: B }, { id: 'C', length: C });
+    // pared A: esquineros en L en las dos puntas
+    place(ctx, 'A', 0, cornerLBase(ctx, 'left'));
+    baseRun(ctx, 'A', CORNER_L_BASE, A - 2 * CORNER_L_BASE, { sink: true }, warnings, 'A');
+    place(ctx, 'A', A - CORNER_L_BASE, cornerLBase(ctx, 'right'));
+    if (o.uppers !== 'ninguno') {
+      place(ctx, 'A', 0, cornerLUpper(ctx, 'left', o), UP_Y);
+      upperRun(ctx, 'A', CORNER_L_UP, A - 2 * CORNER_L_UP, o, null);
+      place(ctx, 'A', A - CORNER_L_UP, cornerLUpper(ctx, 'right', o), UP_Y);
+    }
+    const cook = baseRun(ctx, 'B', CORNER_L_BASE, B - CORNER_L_BASE, { cooktop: true }, warnings, 'B');
+    upperRun(ctx, 'B', CORNER_L_UP, B - CORNER_L_UP, o, cook);
+    // pared izquierda: nevera y torre al fondo (lejos de la esquina)
+    const usedC = o.fridge + (o.tower ? 600 : 0);
+    const runC = C - CORNER_L_BASE - usedC;
+    if (runC >= 300) baseRun(ctx, 'C', CORNER_L_BASE, runC, {}, warnings, 'C');
+    if (C - CORNER_L_UP - usedC >= 300) upperRun(ctx, 'C', CORNER_L_UP, C - CORNER_L_UP - usedC, o, null);
+    towerAndFridge(ctx, 'C', C - usedC, o);
   } else if (o.shape === 'U') {
     const B = o.wallB ?? 2400;
     const C = o.wallC ?? 2400;

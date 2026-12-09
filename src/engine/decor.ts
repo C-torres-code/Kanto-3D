@@ -43,6 +43,11 @@ export function moduleDecor(m: CabinetModule, countertop: { color: string; patte
   if (x.countertop) {
     const over = x.overhang ?? 0;
     out.push({ name: 'Mesón', size: [W, COUNTERTOP_T, D + 20 + over], pos: [0, H, -over], color: countertop.color, texture: countertop.pattern === 'liso' ? undefined : countertop.pattern });
+    if (m.corner && m.corner.length > D + 20) {
+      // mesón en L: sigue por el tramo que dobla
+      const lx = m.corner.side === 'right' ? W - D - 20 : 0;
+      out.push({ name: 'Mesón', size: [D + 20, COUNTERTOP_T, m.corner.length - D - 20], pos: [lx, H, D + 20], color: countertop.color, texture: countertop.pattern === 'liso' ? undefined : countertop.pattern });
+    }
     const top = H + COUNTERTOP_T;
     if (x.sink) {
       const sw = Math.min(760, W - 140);
@@ -77,6 +82,10 @@ export function moduleDecor(m: CabinetModule, countertop: { color: string; patte
 
   if (x.led) {
     out.push({ name: 'LED', size: [W - 40, 8, 16], pos: [20, -8, D - 70], color: '#fff4d6', emissive: '#ffe2a8', light: true });
+    if (m.corner && m.corner.length > D + 60) {
+      const lx = m.corner.side === 'right' ? W - D + 54 : D - 70;
+      out.push({ name: 'LED', size: [16, 8, m.corner.length - D - 40], pos: [lx, -8, D + 20], color: '#fff4d6', emissive: '#ffe2a8' });
+    }
   }
   return out;
 }
@@ -109,6 +118,12 @@ export function handlePrim(p: Part, upper = false): Prim {
     return { name: 'Tirador', size: [len, 12, 12], pos: [p.pos[0] + sx / 2 - len / 2, y, z], color, metal: true };
   }
   const len = Math.min(p.role === 'corrediza' ? 400 : 160, sy * 0.4);
+  if (p.group?.face) {
+    // puerta del tramo que dobla (esquinero en L): tirador en su cara, junto a la esquina
+    const hx = p.group.face === 'x-' ? p.pos[0] - 20 : p.pos[0] + sx + 8;
+    const y = upper ? p.pos[1] + 40 : p.pos[1] + sy / 2 - len / 2;
+    return { name: 'Tirador', size: [12, len, 12], pos: [hx, y, p.pos[2] + 34], color, metal: true };
+  }
   // corrediza: tirador en el borde que queda a la vista; batiente: en el lado contrario a la bisagra
   const atRight = p.role === 'corrediza' ? p.pos[0] > 1 : p.group?.hinge === 'left';
   const x = atRight ? p.pos[0] + sx - 46 : p.pos[0] + 34;
@@ -128,6 +143,16 @@ export function hardwarePrims(m: CabinetModule, parts: Part[]): { prim: Prim; gr
   for (const p of parts) {
     const [x, y, z] = p.pos;
     const [w, h, d] = p.size;
+    if (p.role === 'puerta' && p.group?.type === 'door' && p.group.face) {
+      // puerta del tramo que dobla: bisagras en la punta, por dentro
+      const n = hingesForDoor(h);
+      const inner = p.group.face === 'x-' ? x + w : x - 4;
+      for (let k = 0; k < n; k++) {
+        const hy = n === 1 ? y + h / 2 : y + 100 + (k * (h - 200)) / (n - 1);
+        hw({ name: 'Bisagra', size: [4, 35, 35], pos: [inner, hy - 17.5, z + d - 40], color: STEEL, metal: true }, p.group.id);
+      }
+      continue;
+    }
     if (p.role === 'puerta' && p.group?.type === 'door') {
       // bisagras de cazoleta: taza en la puerta + brazo hacia el lateral
       const n = hingesForDoor(h);
@@ -184,6 +209,10 @@ export function hardwarePrims(m: CabinetModule, parts: Part[]): { prim: Prim; gr
     const xs = m.width > 1000 ? [60, m.width / 2 - 20, m.width - 100] : [60, m.width - 100];
     for (const lx of xs) for (const lz of [60, m.depth - 130]) {
       hw({ name: 'Pata niveladora', size: [40, m.plinth, 40], pos: [lx, 0, lz], color: '#2b2b2b', shape: 'cyl' });
+    }
+    if (m.corner && m.corner.length > m.depth + 200) {
+      const x0 = m.corner.side === 'right' ? m.width - m.depth : 0;
+      for (const lx of [x0 + 100, x0 + m.depth - 100]) hw({ name: 'Pata niveladora', size: [40, m.plinth, 40], pos: [lx, 0, m.corner.length - 100], color: '#2b2b2b', shape: 'cyl' });
     }
   }
   return out;
