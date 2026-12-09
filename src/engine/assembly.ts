@@ -29,6 +29,7 @@ export function assemblySteps(m: CabinetModule, parts: Part[]): AssemblyStep[] {
   if (parts.some((p) => p.name.includes('bandeja interna'))) steps.push({ title: 'Bandeja interna', detail: 'Arma la bandeja y monta sus correderas dentro del cajón, en la parte de arriba.' });
   if (n('tapa_ciega')) steps.push({ title: 'Tapa ciega de esquina', detail: 'Atornilla la tapa fija por dentro al lateral y al divisor; queda escondida detrás del mueble de la otra pared.' });
   if (n('relleno')) steps.push({ title: 'Relleno de esquina', detail: 'Fija el relleno al lateral del mueble con escuadras por dentro, al ras de las puertas, para que las puertas y tiradores de la esquina abran sin chocar.' });
+  if (n('travesano_frontal')) steps.push({ title: 'Travesaño delantero', detail: 'Atornilla el travesaño delantero arriba entre los laterales, al ras del frente del mueble: tapa la luz que queda sobre las puertas y los cajones y sirve para fijar el mesón.' });
   if (n('travesano_trasero')) steps.push({ title: 'Travesaños traseros', detail: 'Atornilla los travesaños traseros entre los laterales: sirven para colgar o fijar el mueble al muro.' });
   if (n('estante')) steps.push({ title: 'Estantes móviles', detail: `Coloca ${n('estante')} estante(s) sobre sus soportes (4 por estante).` });
   if (n('tubo')) steps.push({ title: 'Tubos de colgar', detail: 'Instala los soportes a 6 cm del techo del espacio y coloca el tubo cortado a la medida interior.' });

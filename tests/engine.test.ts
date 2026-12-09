@@ -459,3 +459,25 @@ test('ficha personalizada (como la de un boceto) se construye fiel y validada', 
   assert.ok(res.hardware.gasPistons >= 2);
   assert.ok(res.hardware.rails > 0);
 });
+
+test('travesaño delantero arriba: con él los frentes bajan 50 mm; sin él llegan al borde', () => {
+  const con = tpl('bajo-lavaplatos'); // tiene mesón: por defecto lleva travesaño
+  const a = buildModule(con, board, back, DEFAULT_SETTINGS);
+  const rail = a.parts.filter((p) => p.role === 'travesano_frontal');
+  assert.equal(rail.length, 1);
+  assert.equal(rail[0].cut!.width, 50);
+  assert.ok(rail[0].pos[2] + rail[0].size[2] <= con.depth + 0.01, 'queda detrás de las puertas');
+  const topA = Math.max(...a.parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
+  assert.ok(Math.abs(topA - (con.height - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01);
+
+  const sin = { ...con, frontRail: false };
+  const b = buildModule(sin, board, back, DEFAULT_SETTINGS);
+  assert.equal(b.parts.filter((p) => p.role === 'travesano_frontal').length, 0);
+  const topB = Math.max(...b.parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
+  assert.ok(Math.abs(topB - (con.height - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, `tope ${topB}`);
+
+  const caj = { ...tpl('bajo-cajonera'), frontRail: true };
+  const c = buildModule(caj, board, back, DEFAULT_SETTINGS);
+  const topC = Math.max(...c.parts.filter((p) => p.role === 'frente_cajon').map((p) => p.pos[1] + p.size[1]));
+  assert.ok(Math.abs(topC - (caj.height - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, 'cajones también bajan');
+});

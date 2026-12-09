@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { buildModule, col, findBack, findBoard, sec, type CabinetModule, type Column, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
+import { buildModule, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
 import { useCatalog, useStore } from '../store';
 import { NumField } from './fields';
 import { FrontView } from './FrontView';
@@ -114,11 +114,18 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
                   <option value="ninguno">Ninguno</option><option value="arriba">Arriba</option><option value="abajo">Abajo</option><option value="ambos">Arriba y abajo</option>
                 </select>
               </label>
-              <NumField label="Luz arriba de los frentes" suffix={ex.countertop ? 'auto: 50 bajo mesón' : 'auto: 0'} value={m.topGap ?? 'auto'} allowAuto min={0} max={200} onChange={(v) => set({ topGap: v === 'auto' ? undefined : (v as number) })} />
+              <NumField label="Luz arriba de los frentes" suffix={hasFrontRail(m) ? `auto: ${catalog.settings.counterTopGap ?? 50} con travesaño` : 'auto: 0'} value={m.topGap ?? 'auto'} allowAuto min={0} max={200} onChange={(v) => set({ topGap: v === 'auto' ? undefined : (v as number) })} />
               <NumField label="Puertas corredizas" suffix="hojas, 0 = no" value={m.sliding ?? 0} min={0} max={6} onChange={(v) => set({ sliding: (v as number) || undefined })} />
               <NumField label="Relleno izquierdo" suffix="mm" value={ex.fillerLeft ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerLeft: (v as number) || undefined })} />
               <NumField label="Relleno derecho" suffix="mm" value={ex.fillerRight ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerRight: (v as number) || undefined })} />
             </div>
+            {(m.kind === 'bajo' || ex.countertop) && (
+              <label className="check">
+                <input type="checkbox" checked={hasFrontRail(m)} onChange={(e) => set({ frontRail: e.target.checked })} />
+                Travesaño delantero arriba (puertas y cajones empiezan {catalog.settings.counterTopGap ?? 50} mm más abajo)
+              </label>
+            )}
+            {(m.kind === 'bajo' || ex.countertop) && !hasFrontRail(m) && m.topGap === undefined && <p className="small muted" style={{ margin: 0 }}>Sin travesaño: las puertas y los cajones llegan hasta el borde superior.</p>}
             {(m.sliding ?? 0) > 0 && <p className="small muted" style={{ margin: 0 }}>Con corredizas, las partes "Puertas" de las columnas quedan sin puerta propia (las tapan las hojas corredizas). Los cajones van como cajones internos.</p>}
           </div>
         </details>

@@ -122,6 +122,7 @@ export interface CabinetModule {
   back?: BackType; // fondo trasero de 3 mm
   backRails?: BackRails; // travesaños traseros
   topGap?: number; // luz entre el borde superior y los frentes (mm); vacío = automático
+  frontRail?: boolean; // travesaño delantero arriba (los frentes bajan); vacío = sí en muebles con mesón
   wall?: string; // pared a la que pertenece (A, B, C, isla)
 }
 
@@ -192,7 +193,7 @@ export interface Project {
 export type PartRole =
   | 'lateral' | 'piso' | 'techo' | 'travesano' | 'divisor' | 'estante_fijo' | 'estante'
   | 'fondo' | 'puerta' | 'frente_cajon' | 'cajon_lado' | 'cajon_frente_int' | 'cajon_fondo' | 'zocalo' | 'tubo'
-  | 'tapa_ciega' | 'relleno' | 'corrediza' | 'travesano_trasero';
+  | 'tapa_ciega' | 'relleno' | 'corrediza' | 'travesano_trasero' | 'travesano_frontal';
 
 export interface Edges { l1: boolean; l2: boolean; a1: boolean; a2: boolean }
 

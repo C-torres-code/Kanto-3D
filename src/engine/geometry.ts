@@ -62,10 +62,16 @@ export function emptyHardware(): HardwareCount {
   return { hinges: 0, slidePairs: 0, slideLengths: {}, handles: 0, shelfSupports: 0, screws: 0, legs: 0, glassArea: 0, rails: 0, gasPistons: 0, slidingDoors: 0, slidingRail: 0 };
 }
 
-/** Luz entre el borde superior del mueble y los frentes */
+/** ¿Lleva travesaño delantero arriba? Por defecto sí en los muebles con mesón */
+export function hasFrontRail(m: CabinetModule): boolean {
+  return m.frontRail ?? !!m.extras?.countertop;
+}
+
+/** Luz entre el borde superior del mueble y los frentes.
+ *  Con travesaño delantero los frentes bajan (50 mm por defecto); sin él llegan hasta el borde. */
 export function frontTopGap(m: CabinetModule, settings: Settings): number {
   if (typeof m.topGap === 'number') return Math.max(0, m.topGap);
-  return m.extras?.countertop ? (settings.counterTopGap ?? 50) : 0;
+  return hasFrontRail(m) ? (settings.counterTopGap ?? 50) : 0;
 }
 
 export function buildModule(m: CabinetModule, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
@@ -142,6 +148,13 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
     horizontal('travesano', 'Travesaño', H - t, bt, tw, E());
   } else {
     horizontal('techo', 'Techo', H - t, bt, Dc, E(true));
+  }
+  // Travesaño delantero arriba: tapa la luz que queda sobre puertas y cajones
+  if (hasFrontRail(m) && topGap > 0) {
+    const rh = Math.max(40, topGap);
+    for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) {
+      add('travesano_frontal', 'Travesaño delantero', [b - a, rh, t], [a, H - t - rh, D - t], 'board', { length: b - a, width: rh, edges: E(true) });
+    }
   }
   if (p > 0) {
     for (const [a, b] of splitSpan(0, W, joints, maxLen)) add('zocalo', 'Zócalo', [b - a, p, t], [a, 0, Math.max(bt, D - 50 - t)], 'board', { length: b - a, width: p, edges: E() });
@@ -357,7 +370,7 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
 
   // Tornillería aproximada y patas niveladoras
   const count = (role: PartRole) => parts.filter((x) => x.role === role).length;
-  hw.screws += (count('piso') + count('techo') + count('travesano') + count('divisor') + count('estante_fijo') + count('travesano_trasero')) * 8
+  hw.screws += (count('piso') + count('techo') + count('travesano') + count('divisor') + count('estante_fijo') + count('travesano_trasero') + count('travesano_frontal')) * 8
     + count('zocalo') * 4 + count('tapa_ciega') * 4 + count('relleno') * 4 + hw.hinges * 4 + hw.gasPistons * 4 + hw.handles * 2 + hw.slidePairs * 20 + count('tubo') * 4 + hw.slidingDoors * 8;
   if (p > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet')) hw.legs += W > 1000 ? 6 : 4;
 
