@@ -169,8 +169,14 @@ export function hardwarePrims(m: CabinetModule, parts: Part[]): { prim: Prim; gr
   // rieles de puertas corredizas (arriba y abajo)
   if ((m.sliding ?? 0) > 0) {
     const t = 18;
-    hw({ name: 'Riel superior', size: [m.width, 20, 2 * t + 20], pos: [0, m.height - 20, m.depth], color: ZINC, metal: true });
-    hw({ name: 'Riel inferior', size: [m.width, 12, 2 * t + 20], pos: [0, m.plinth, m.depth], color: ZINC, metal: true });
+    if (m.slidingMount === 'interna') {
+      // por dentro: bajo el techo y sobre el piso, entre los laterales
+      hw({ name: 'Riel superior', size: [m.width - 2 * t, 20, 2 * t + 18], pos: [t, m.height - t - 20, m.depth - 2 * t - 15], color: ZINC, metal: true });
+      hw({ name: 'Riel inferior', size: [m.width - 2 * t, 8, 2 * t + 18], pos: [t, m.plinth + t, m.depth - 2 * t - 15], color: ZINC, metal: true });
+    } else {
+      hw({ name: 'Riel superior', size: [m.width, 20, 2 * t + 20], pos: [0, m.height - 20, m.depth], color: ZINC, metal: true });
+      hw({ name: 'Riel inferior', size: [m.width, 12, 2 * t + 20], pos: [0, m.plinth, m.depth], color: ZINC, metal: true });
+    }
   }
 
   // patas niveladoras detrás del zócalo

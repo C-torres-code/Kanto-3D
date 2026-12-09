@@ -481,3 +481,27 @@ test('travesaño delantero arriba: con él los frentes bajan 50 mm; sin él lleg
   const topC = Math.max(...c.parts.filter((p) => p.role === 'frente_cajon').map((p) => p.pos[1] + p.size[1]));
   assert.ok(Math.abs(topC - (caj.height - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, 'cajones también bajan');
 });
+
+test('corredizas con rieles por dentro: hojas entre laterales y el interior se corre atrás', () => {
+  const r = generateCloset({ length: 2400, height: 2400, depth: 620, doors: 'corredizas', slidingMount: 'interna', drawers: true, handle: 'barra', boardId: 'tm-blanco', backId: 'fondo-blanco-3' });
+  const m = r.modules[0];
+  assert.equal(m.slidingMount, 'interna');
+  const res = computeProject({ ...newProject('i'), modules: r.modules }, catalog);
+  assert.ok(!res.warnings.some((w) => w.level === 'error'), JSON.stringify(res.warnings));
+  const parts = res.partsByModule[m.id];
+  const leaves = parts.filter((p) => p.role === 'corrediza');
+  assert.equal(leaves.length, 3);
+  for (const p of leaves) {
+    assert.ok(p.pos[0] >= 18 - 0.01 && p.pos[0] + p.size[0] <= m.width - 18 + 0.01, 'entre los laterales');
+    assert.ok(p.pos[2] + p.size[2] <= m.depth + 0.01, 'no sobresalen del mueble');
+    assert.ok(p.pos[1] >= m.plinth + 18 && p.pos[1] + p.size[1] <= m.height - 18, 'entre piso y techo');
+  }
+  const leafBack = Math.min(...leaves.map((p) => p.pos[2]));
+  for (const p of parts.filter((x) => ['divisor', 'estante_fijo', 'estante', 'frente_cajon', 'cajon_lado', 'cajon_frente_int'].includes(x.role))) {
+    assert.ok(p.pos[2] + p.size[2] <= leafBack + 0.01, `${p.name} choca con las hojas`);
+  }
+  // rieles un poco más cortos que por fuera
+  const ext = generateCloset({ length: 2400, height: 2400, depth: 620, doors: 'corredizas', drawers: true, handle: 'barra', boardId: 'tm-blanco', backId: 'fondo-blanco-3' });
+  const resExt = computeProject({ ...newProject('e'), modules: ext.modules }, catalog);
+  assert.ok(res.hardware.slidingRail < resExt.hardware.slidingRail);
+});

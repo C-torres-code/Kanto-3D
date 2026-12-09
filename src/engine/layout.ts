@@ -284,6 +284,7 @@ export interface ClosetOptions {
   height: number;
   depth: number;
   doors: 'batientes' | 'abierto' | 'corredizas';
+  slidingMount?: 'externa' | 'interna';
   drawers: boolean;
   handle: HandleStyle;
   boardId: string;
@@ -331,7 +332,7 @@ export function generateCloset(o: ClosetOptions): LayoutResult {
       return col(slidingSections(type, H));
     });
     const leaves = Math.max(2, Math.ceil(o.length / 1000));
-    place(ctx, 'A', 0, { ...mod(ctx, 'closet', 'Clóset con corredizas', o.length, H, o.depth, [], {}, undefined, columns), plinth: 80, sliding: leaves });
+    place(ctx, 'A', 0, { ...mod(ctx, 'closet', 'Clóset con corredizas', o.length, H, o.depth, [], {}, undefined, columns), plinth: 80, sliding: leaves, slidingMount: o.slidingMount ?? 'externa' });
     if (o.length > 4000) warnings.push('Clóset de más de 4 m: los rieles corredizos se venden por tramos, revisa empalmes.');
     return { modules: ctx.modules, room: { shape: 'lineal', walls: [{ id: 'A', length: o.length }], height: o.height }, warnings };
   }

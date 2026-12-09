@@ -69,6 +69,8 @@ export const DESIGNS: Design[] = [
     build: (b) => generateCloset({ length: 2400, height: 2400, depth: 620, doors: 'corredizas', drawers: true, handle: 'barra', boardId: 'tm-blanco', frontBoardId: 'tn-roble-natural', backId: b }) },
   { id: 'c-corredizo-grande', category: 'Clósets', name: 'Clóset corredizo de 3 hojas', shape: 'Corredizas', size: '300 × 250', colors: 'Greige, sin tiradores', level: 'Avanzado', hours: 30,
     build: (b) => generateCloset({ length: 3000, height: 2500, depth: 620, doors: 'corredizas', drawers: true, handle: 'sin', boardId: 'tm-blanco', frontBoardId: 'tn-greige', backId: b }) },
+  { id: 'c-corredizo-empotrado', category: 'Clósets', name: 'Clóset empotrado corredizo', shape: 'Corredizas, rieles por dentro', size: '200 × 240', colors: 'Blanco & Nogal oscuro', level: 'Intermedio', hours: 22,
+    build: (b) => generateCloset({ length: 2000, height: 2400, depth: 620, doors: 'corredizas', slidingMount: 'interna', drawers: true, handle: 'barra', boardId: 'tm-blanco', frontBoardId: 'tn-nogal-oscuro', backId: b }) },
   { id: 'c-vestier', category: 'Clósets', name: 'Vestier abierto', shape: 'Sin puertas', size: '300 × 240', colors: 'Nogal & Blanco', level: 'Intermedio', hours: 20,
     build: (b) => generateCloset({ length: 3000, height: 2400, depth: 500, doors: 'abierto', drawers: true, handle: 'barra', boardId: 'tm-nogal', frontBoardId: 'tm-blanco', backId: b }) },
   { id: 'c-vestier-l', category: 'Clósets', name: 'Vestier en L', shape: 'Sin puertas, en L', size: '260 × 220', colors: 'Freijó', level: 'Avanzado', hours: 28,

@@ -23,7 +23,7 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
     boardId: rh, frontBoardId: boards.find((b) => b.id === 'tn-off-white')?.id, upperFrontBoardId: undefined,
   });
   const [countertop, setCountertop] = useState('cuarzo-blanco');
-  const [c, setC] = useState({ length: 2400, height: 2400, depth: 600, doors: 'batientes' as 'batientes' | 'abierto' | 'corredizas', drawers: true, handle: 'barra' as HandleStyle, boardId: boards[0].id, frontBoardId: undefined as string | undefined });
+  const [c, setC] = useState({ length: 2400, height: 2400, depth: 600, doors: 'batientes' as 'batientes' | 'abierto' | 'corredizas', slidingMount: 'externa' as 'externa' | 'interna', drawers: true, handle: 'barra' as HandleStyle, boardId: boards[0].id, frontBoardId: undefined as string | undefined });
 
   const result = useMemo<LayoutResult>(() => {
     const backId = backs[0]?.id ?? '';
@@ -109,6 +109,12 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
                 <button className={c.doors === 'corredizas' ? 'on' : ''} onClick={() => setCc({ doors: 'corredizas' })}>Corredizas</button>
                 <button className={c.doors === 'abierto' ? 'on' : ''} onClick={() => setCc({ doors: 'abierto' })}>Vestier abierto</button>
               </div>
+              {c.doors === 'corredizas' && (
+                <div className="seg" style={{ boxShadow: 'none' }}>
+                  <button className={c.slidingMount === 'externa' ? 'on' : ''} onClick={() => setCc({ slidingMount: 'externa' })}>Rieles por fuera</button>
+                  <button className={c.slidingMount === 'interna' ? 'on' : ''} onClick={() => setCc({ slidingMount: 'interna' })}>Rieles por dentro</button>
+                </div>
+              )}
               <label className="check"><input type="checkbox" checked={c.drawers} onChange={(e) => setCc({ drawers: e.target.checked })} /> Con cajonera</label>
               <label className="check"><input type="checkbox" checked={c.handle === 'sin'} onChange={(e) => setCc({ handle: e.target.checked ? 'sin' : 'barra' })} /> Sin tiradores</label>
             </div>

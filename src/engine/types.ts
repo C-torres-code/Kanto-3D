@@ -119,6 +119,7 @@ export interface CabinetModule {
   extras?: ModuleExtras;
   handle?: HandleStyle;
   sliding?: number; // hojas de puerta corrediza (0 = sin corredizas)
+  slidingMount?: 'externa' | 'interna'; // rieles por fuera (delante del mueble) o por dentro (entre laterales)
   back?: BackType; // fondo trasero de 3 mm
   backRails?: BackRails; // travesaños traseros
   topGap?: number; // luz entre el borde superior y los frentes (mm); vacío = automático

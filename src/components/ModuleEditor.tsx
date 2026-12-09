@@ -126,6 +126,14 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
               </label>
             )}
             {(m.kind === 'bajo' || ex.countertop) && !hasFrontRail(m) && m.topGap === undefined && <p className="small muted" style={{ margin: 0 }}>Sin travesaño: las puertas y los cajones llegan hasta el borde superior.</p>}
+            {(m.sliding ?? 0) > 0 && (
+              <label className="field"><span>Rieles de las corredizas</span>
+                <select className="input" value={m.slidingMount ?? 'externa'} onChange={(e) => set({ slidingMount: e.target.value as CabinetModule['slidingMount'] })}>
+                  <option value="externa">Por fuera (las hojas tapan todo el frente)</option>
+                  <option value="interna">Por dentro (entre los laterales, como clóset empotrado)</option>
+                </select>
+              </label>
+            )}
             {(m.sliding ?? 0) > 0 && <p className="small muted" style={{ margin: 0 }}>Con corredizas, las partes "Puertas" de las columnas quedan sin puerta propia (las tapan las hojas corredizas). Los cajones van como cajones internos.</p>}
           </div>
         </details>

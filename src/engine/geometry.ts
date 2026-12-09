@@ -7,6 +7,7 @@ const TRAVESANO = 100; // ancho de travesaños
 const INNER_DRAWER_SLOT = 180; // alto de cada cajón interno detrás de puertas
 const INNER_DRAWER_SETBACK = 25; // cajones internos retirados para que cierre la puerta
 const SLIDING_OVERLAP = 30; // traslape entre hojas corredizas
+export const SLIDE_IN_ZONE = 60; // espacio que ocupan las corredizas por dentro (dos rieles)
 
 const E = (l1 = false, l2 = false, a1 = false, a2 = false): Edges => ({ l1, l2, a1, a2 });
 const ALL = E(true, true, true, true);
@@ -100,8 +101,10 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
   const rails = m.backRails ?? 'ninguno';
   const hasRails = rails !== 'ninguno';
   // con travesaños traseros, divisores y estantes van por delante de ellos
+  // corredizas por dentro: divisores, entrepaños y cajones se corren hacia atrás para que pasen las hojas
+  const slidingIn = sliding > 0 && m.slidingMount === 'interna';
   const zIn = bt + (hasRails ? t : 0);
-  const DcIn = Dc - (hasRails ? t : 0);
+  const DcIn = Dc - (hasRails ? t : 0) - (slidingIn ? SLIDE_IN_ZONE : 0);
 
   let n = 0;
   const add = (
@@ -300,14 +303,14 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
         if (k > 0) {
           if (k * INNER_DRAWER_SLOT > sh - 60) warn('error', `No caben ${k} cajones internos en un espacio de ${Math.round(sh)} mm.`);
           const boxW = cw - 2 * SLIDE_CLEARANCE;
-          const frontZ = D - INNER_DRAWER_SETBACK;
+          const frontZ = D - (slidingIn ? SLIDE_IN_ZONE + 5 : INNER_DRAWER_SETBACK);
           for (let q = 0; q < k; q++) {
             const gid = `${m.id}-idrawer-${i}-${j}-${q}`;
             const grp = { id: gid, type: 'drawer' as const };
             const by = y + 15 + q * INNER_DRAWER_SLOT;
             const fh = INNER_DRAWER_SLOT - 20;
             add('frente_cajon', 'Frente de cajón interno', [boxW, fh, t], [x0 + SLIDE_CLEARANCE, by - 5, frontZ - t], 'front', { length: boxW, width: fh, edges: ALL }, grp);
-            addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, fh - 30, frontZ - t, Dc - INNER_DRAWER_SETBACK - t, false, 'cajón interno');
+            addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, fh - 30, frontZ - t, frontZ - t - bt, false, 'cajón interno');
           }
         }
         addShelves(sec.shelves ?? 0, y + k * INNER_DRAWER_SLOT);
@@ -340,7 +343,7 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
       const tubes = Math.max(0, sec.rails ?? 0);
       for (let r = 0; r < tubes; r++) {
         const ry = y + sh - 70 - r * Math.max(0, (sh - 140) / Math.max(1, tubes));
-        add('tubo', 'Tubo de colgar', [cw - 4, 25, 25], [x0 + 2, ry, bt + Dc / 2 - 12], 'metal', null);
+        add('tubo', 'Tubo de colgar', [cw - 4, 25, 25], [x0 + 2, ry, zIn + DcIn / 2 - 12], 'metal', null);
         hw.rails += cw / 1000;
       }
       y += sh + t;
@@ -348,18 +351,21 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
     x0 += cw + t;
   });
 
-  // Puertas corredizas sobre todo el frente
+  // Puertas corredizas: por fuera tapan todo el frente; por dentro van entre los laterales
   if (sliding > 0) {
-    const ph = Hc - topGap - 40; // descuento de rieles
-    const pw = (W + (sliding - 1) * SLIDING_OVERLAP) / sliding;
+    const spanX0 = slidingIn ? t : 0;
+    const spanW = slidingIn ? Wi : W;
+    const ph = slidingIn ? Hi - 40 : Hc - topGap - 40; // descuento de rieles
+    const py = slidingIn ? y0 + 10 : yb + 20;
+    const pw = (spanW + (sliding - 1) * SLIDING_OVERLAP) / sliding;
     for (let k = 0; k < sliding; k++) {
-      const track = k % 2; // hojas alternadas en dos rieles
-      const z = D + 6 + track * (t + 6);
+      const track = k % 2; // hojas alternadas en dos rieles (la 1 va adelante)
+      const z = slidingIn ? D - 6 - t - (1 - track) * (t + 6) : D + 6 + track * (t + 6);
       const shift = track === 1 ? -(pw - SLIDING_OVERLAP) : 0;
-      add('corrediza', 'Puerta corrediza', [pw, ph, t], [k * (pw - SLIDING_OVERLAP), yb + 20, z], 'front', { length: ph, width: pw, edges: ALL }, { id: `${m.id}-slide-${k}`, type: 'slide', shift });
+      add('corrediza', 'Puerta corrediza', [pw, ph, t], [spanX0 + k * (pw - SLIDING_OVERLAP), py, z], 'front', { length: ph, width: pw, edges: ALL }, { id: `${m.id}-slide-${k}`, type: 'slide', shift });
     }
     hw.slidingDoors += sliding;
-    hw.slidingRail += (2 * W) / 1000;
+    hw.slidingRail += (2 * spanW) / 1000;
     if (handles) hw.handles += sliding;
     if (pw > 1200) warn('aviso', `Hojas corredizas de ${Math.round(pw)} mm: muy anchas, agrega una hoja más.`);
   }
