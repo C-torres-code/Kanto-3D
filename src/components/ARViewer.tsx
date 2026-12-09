@@ -96,6 +96,8 @@ async function buildGlb({ modules, partsByModule, boards, backs, countertop }: O
 export function ARViewer(props: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState('');
+  // los muebles colgados (alacenas, repisas) se ubican mejor en la pared
+  const [placement, setPlacement] = useState<'floor' | 'wall'>(() => (props.modules.length > 0 && props.modules.every((m) => m.kind === 'alto') ? 'wall' : 'floor'));
 
   useEffect(() => {
     let alive = true;
@@ -128,7 +130,8 @@ export function ARViewer(props: Props) {
               ar: true,
               'ar-modes': 'webxr quick-look',
               'ar-scale': 'fixed',
-              'ar-placement': 'floor',
+              'ar-placement': placement,
+              key: placement,
               'camera-controls': true,
               'touch-action': 'pan-y',
               'shadow-intensity': '1',
@@ -139,8 +142,20 @@ export function ARViewer(props: Props) {
             createElement('button', { slot: 'ar-button', className: 'btn primary ar-btn' }, '📱 Abrir cámara y ubicar el mueble'),
           )}
         </div>
-        <div className="pad small muted">
-          Apunta la cámara al piso, mueve el celular despacio y toca para ubicar el mueble en su tamaño real. Funciona en celulares Android con ARCore y en iPhone.
+        <div className="pad stack" style={{ gap: 8 }}>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <span className="small" style={{ fontWeight: 700 }}>Ubicar en:</span>
+            <div className="seg" style={{ boxShadow: 'none' }}>
+              <button className={placement === 'floor' ? 'on' : ''} onClick={() => setPlacement('floor')}>Piso</button>
+              <button className={placement === 'wall' ? 'on' : ''} onClick={() => setPlacement('wall')}>Pared</button>
+            </div>
+          </div>
+          <div className="small muted">
+            {placement === 'floor'
+              ? '1) Apunta al piso y mueve el celular despacio hasta que aparezca el mueble. 2) Arrástralo con un dedo hasta pegarlo a la pared. 3) Gíralo con dos dedos para que quede paralelo a la pared.'
+              : '1) Apunta a la pared a 1 o 2 metros y muévete despacio de lado a lado (una pared lisa y bien iluminada se detecta mejor). 2) Toca la pared donde va el mueble. 3) Arrástralo con un dedo para subirlo, bajarlo o correrlo.'}
+            {' '}El mueble se ve en su tamaño real. En iPhone se abre el visor de Apple: ahí también se arrastra y se gira con los dedos.
+          </div>
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { ARViewer } from '../components/ARViewer';
 import { Budget } from '../components/Budget';
+import { TraceMode } from '../components/TraceMode';
 import { CutList } from '../components/CutList';
 import { CutPlan } from '../components/CutPlan';
 import { Library } from '../components/Library';
@@ -39,6 +40,7 @@ export function Editor({ projectId }: { projectId: string }) {
   const [xray, setXray] = useState(false);
   const [explode, setExplode] = useState(false);
   const [refBig, setRefBig] = useState(false);
+  const [trace, setTrace] = useState(false);
 
   const result = useMemo(
     () => (project ? computeProject(project, catalog) : null),
@@ -144,6 +146,7 @@ export function Editor({ projectId }: { projectId: string }) {
               ))}
             </div>
             {project.modules.length > 0 && <button className="chip" onClick={() => setAr(true)}>📱 Realidad aumentada</button>}
+            {project.modules.length > 0 && <button className="chip" onClick={() => setTrace(true)}>🎯 Calco en pared</button>}
           </div>
           {project.modules.length > 0 && (
             <div className="stats">
@@ -187,6 +190,7 @@ export function Editor({ projectId }: { projectId: string }) {
       </nav>
 
       {ar && <ARViewer modules={project.modules} partsByModule={result.partsByModule} boards={catalog.boards} backs={catalog.backs} title={project.name} countertop={project.countertopColor} onClose={() => setAr(false)} />}
+      {trace && <TraceMode modules={project.modules} partsByModule={result.partsByModule} boards={catalog.boards} selectedId={selectedId} title={project.name} onClose={() => setTrace(false)} />}
       {refBig && project.referenceImage && (
         <div className="modal-back" onClick={() => setRefBig(false)}>
           <img src={project.referenceImage} alt="Referencia" style={{ maxWidth: '95vw', maxHeight: '90vh', borderRadius: 12, background: '#fff' }} />

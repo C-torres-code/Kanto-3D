@@ -260,3 +260,14 @@ ol.steps { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: 
 .dropzone:hover { border-color: var(--accent); }
 .dropzone.has { padding: 6px; }
 .dropzone img { max-width: 100%; max-height: 320px; border-radius: 10px; }
+
+/* Modo calco */
+.trace { position: fixed; inset: 0; z-index: 80; background: #111; color: #fff; overflow: hidden; }
+.trace-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.trace-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+.trace-msg { position: absolute; top: 40%; left: 16px; right: 16px; text-align: center; background: rgba(0,0,0,.6); padding: 14px; border-radius: 12px; }
+.trace-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: linear-gradient(rgba(0,0,0,.55), transparent); }
+.trace-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.7) 30%); }
+.trace .chip { color: var(--text); }
+.trace .chip.on { color: var(--surface); }
+.trace .chip.ar { color: #fff; }
