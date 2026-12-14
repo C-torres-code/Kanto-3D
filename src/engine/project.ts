@@ -69,10 +69,11 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
       const L = r(p.cut.length);
       const A = r(p.cut.width);
       const e = p.cut.edges;
-      const key = `${m.id}|${materialId}|${p.name}|${L}|${A}|${+e.l1}${+e.l2}${+e.a1}${+e.a2}`;
+      const isFront = p.material === 'front';
+      const key = `${m.id}|${materialId}|${p.name}|${L}|${A}|${+e.l1}${+e.l2}${+e.a1}${+e.a2}${isFront ? '|f' : ''}`;
       const ex = pieceMap.get(key);
       if (ex) ex.qty += 1;
-      else pieceMap.set(key, { key, moduleName: m.name, name: p.name, qty: 1, length: L, width: A, edges: { ...e }, materialId, materialKind: p.material === 'back' ? 'back' : 'board' });
+      else pieceMap.set(key, { key, moduleName: m.name, name: p.name, qty: 1, length: L, width: A, edges: { ...e }, materialId, materialKind: p.material === 'back' ? 'back' : 'board', front: isFront });
     }
   }
 
@@ -90,9 +91,11 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
     const isBack = list[0].materialKind === 'back';
     const mat = isBack ? findBack(catalog, matId) : findBoard(catalog, matId);
     const grain = !isBack && (mat as Board).grain;
-    const pcs: OptimizerPiece[] = list.map((cp) => ({ key: cp.key, name: cp.name, length: cp.length, width: cp.width, qty: cp.qty }));
+    // con veta: todas las piezas la siguen, o solo los frentes (las demás se pueden girar y se aprovecha más la hoja)
+    const onlyFronts = project.grainMode === 'frentes';
+    const pcs: OptimizerPiece[] = list.map((cp) => ({ key: cp.key, name: cp.name, length: cp.length, width: cp.width, qty: cp.qty, grain: grain && (!onlyFronts || !!cp.front) }));
     const label = isBack ? mat.name : `${(mat as Board).brand} ${mat.name} ${(mat as Board).thickness} mm`;
-    const plan = optimize(pcs, { sheetLength: mat.sheetLength, sheetWidth: mat.sheetWidth, kerf: isBack ? 2 : settings.kerf, trim: settings.trim, grain }, matId, label, isBack ? 'back' : 'board');
+    const plan = optimize(pcs, { sheetLength: mat.sheetLength, sheetWidth: mat.sheetWidth, kerf: isBack ? 2 : settings.kerf, trim: settings.trim, grain, grainDir: isBack ? 'largo' : (mat as Board).grainDir ?? 'largo' }, matId, label, isBack ? 'back' : 'board');
     plans.push(plan);
     for (const u of plan.unplaced) {
       warnings.push({ level: 'error', moduleName: list.find((c) => c.key === u.pieceKey)?.moduleName ?? '', message: `La pieza "${u.name}" (${u.length}×${u.width}) no cabe en la hoja ${label}.` });
@@ -140,14 +143,15 @@ function computeBudget(tier: Tier, plans: MaterialPlan[], catalog: Catalog, hw: 
   if (edgeMeters > 0) lines.push({ label: 'Cubrecanto', qty: edgeMeters, unit: 'm', unitPrice: prices.edgePerMeter, total: Math.round(edgeMeters * prices.edgePerMeter) });
   const h = prices.hardware[tier];
   if (hw.hinges) lines.push({ label: 'Bisagras', qty: hw.hinges, unit: 'und', unitPrice: h.hinge, total: hw.hinges * h.hinge });
+  if (hw.cornerHinges) lines.push({ label: 'Bisagras esquineras', qty: hw.cornerHinges, unit: 'und', unitPrice: h.cornerHinge, total: hw.cornerHinges * h.cornerHinge });
   if (hw.slidePairs) lines.push({ label: 'Correderas (pares)', qty: hw.slidePairs, unit: 'par', unitPrice: h.slidePair, total: hw.slidePairs * h.slidePair });
   if (hw.handles) lines.push({ label: 'Tiradores', qty: hw.handles, unit: 'und', unitPrice: h.handle, total: hw.handles * h.handle });
-  if (hw.shelfSupports) lines.push({ label: 'Soportes de estante', qty: hw.shelfSupports, unit: 'und', unitPrice: h.shelfSupport, total: hw.shelfSupports * h.shelfSupport });
+  if (hw.shelfSupports) lines.push({ label: 'Soportes de estante', qty: hw.shelfSupports, unit: 'und', unitPrice: prices.shelfSupport, total: hw.shelfSupports * prices.shelfSupport });
   if (hw.rails > 0) { const q = Math.ceil(hw.rails * 10) / 10; lines.push({ label: 'Tubos de colgar con soportes', qty: q, unit: 'm', unitPrice: 9000, total: Math.round(q * 9000) }); }
-  if (hw.gasPistons) lines.push({ label: 'Gatos hidráulicos (pistones)', qty: hw.gasPistons, unit: 'und', unitPrice: prices.gasPiston, total: hw.gasPistons * prices.gasPiston });
+  if (hw.gasPistons) lines.push({ label: 'Gatos hidráulicos (pistones)', qty: hw.gasPistons, unit: 'und', unitPrice: h.gasPiston, total: hw.gasPistons * h.gasPiston });
   if (hw.slidingDoors) lines.push({ label: 'Kit de puerta corrediza (ruedas y guías)', qty: hw.slidingDoors, unit: 'hoja', unitPrice: prices.slidingKitPerDoor, total: hw.slidingDoors * prices.slidingKitPerDoor });
   if (hw.slidingRail > 0) { const q = Math.ceil(hw.slidingRail * 10) / 10; lines.push({ label: 'Riel de corrediza (superior e inferior)', qty: q, unit: 'm', unitPrice: prices.slidingRailPerMeter, total: Math.round(q * prices.slidingRailPerMeter) }); }
-  if (hw.legs) lines.push({ label: 'Patas niveladoras', qty: hw.legs, unit: 'und', unitPrice: prices.leg, total: hw.legs * prices.leg });
+  if (hw.legs) lines.push({ label: 'Patas niveladoras', qty: hw.legs, unit: 'und', unitPrice: h.leg, total: hw.legs * h.leg });
   if (hw.screws) lines.push({ label: 'Tornillería (aprox.)', qty: hw.screws, unit: 'und', unitPrice: prices.screw, total: hw.screws * prices.screw });
   if (hw.glassArea > 0) { const q = Math.ceil(hw.glassArea * 100) / 100; lines.push({ label: 'Puertas de vidrio con marco de aluminio', qty: q, unit: 'm²', unitPrice: prices.glassDoorPerM2, total: Math.round(q * prices.glassDoorPerM2) }); }
   if (fin.ledMeters > 0 && prices.ledPerMeter > 0) lines.push({ label: 'Iluminación LED con fuente', qty: fin.ledMeters, unit: 'm', unitPrice: prices.ledPerMeter, total: Math.round(fin.ledMeters * prices.ledPerMeter) });

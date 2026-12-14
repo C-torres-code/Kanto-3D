@@ -35,6 +35,8 @@ export function Editor({ projectId }: { projectId: string }) {
   const [tab, setTab] = useState<RightTab>('presupuesto');
   const [mtab, setMtab] = useState<MobileTab>('vista');
   const [open, setOpen] = useState(false);
+  const [openIds, setOpenIds] = useState<string[]>([]); // puertas abiertas una por una
+  const toggleGroup = (gid: string) => setOpenIds((ids) => (ids.includes(gid) ? ids.filter((x) => x !== gid) : [...ids, gid]));
   const [dims, setDims] = useState(true);
   const [ar, setAr] = useState(false);
   const [light, setLight] = useState<LightMode>('dia');
@@ -136,6 +138,8 @@ export function Editor({ projectId }: { projectId: string }) {
               selectedId={selectedId}
               onSelect={select}
               open={open}
+              openIds={openIds}
+              onToggleGroup={toggleGroup}
               showDims={dims && !explode}
               room={project.room}
               countertop={project.countertopColor}
@@ -144,8 +148,9 @@ export function Editor({ projectId }: { projectId: string }) {
               explode={explode}
             />
           </Suspense>
+          {selectedId && !open && <div className="viewer-hint small">Toca una puerta o un cajón del mueble para abrirla</div>}
           <div className="toolbar">
-            <button className={`chip ${open ? 'on' : ''}`} onClick={() => setOpen(!open)}>{open ? 'Cerrar' : 'Abrir'} puertas</button>
+            <button className={`chip ${open || openIds.length ? 'on' : ''}`} onClick={() => { if (open || openIds.length) { setOpen(false); setOpenIds([]); } else setOpen(true); }} title="Con un mueble seleccionado, toca una puerta o un cajón para abrir solo esa">{open || openIds.length ? 'Cerrar' : 'Abrir'} puertas</button>
             <button className={`chip ${dims ? 'on' : ''}`} onClick={() => setDims(!dims)}>Medidas</button>
             <button className={`chip ${xray ? 'on' : ''}`} onClick={() => setXray(!xray)} title="Ver por dentro">Rayos X</button>
             <button className={`chip ${explode ? 'on' : ''}`} onClick={() => setExplode(!explode)} title="Separar las piezas">Despiezar</button>

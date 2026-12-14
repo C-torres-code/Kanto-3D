@@ -39,10 +39,10 @@ export function SettingsPage() {
         <div className="row"><h2 className="grow">Melaminas</h2>
           <button className="btn sm" onClick={() => s.setBoards([...boards, { id: uid('b'), brand: 'Otra', name: 'Nuevo color', color: '#cccccc', pattern: 'liso', thickness: 18, sheetLength: 2440, sheetWidth: 1830, grain: false, rh: false, price: 250000 }])}>＋ Agregar color</button>
         </div>
-        <p className="muted small" style={{ margin: 0 }}>Precios de ejemplo: cámbialos por los de tu distribuidor. "Veta" evita que el optimizador gire las piezas. 💧 RH = resistente a la humedad.</p>
+        <p className="muted small" style={{ margin: 0 }}>Precios de ejemplo: cámbialos por los de tu distribuidor. "Veta" evita que el optimizador gire las piezas; "Sentido de la veta" dice si corre a lo largo o a lo ancho de la hoja, y el largo de cada pieza se corta en ese sentido. 💧 RH = resistente a la humedad.</p>
         <div style={{ overflowX: 'auto' }}>
-          <table className="tbl" style={{ minWidth: 860 }}>
-            <thead><tr><th>Color</th><th>Marca</th><th>Nombre</th><th>Espesor</th><th>Hoja (largo × ancho)</th><th>Veta</th><th>RH</th><th>Precio hoja</th><th /></tr></thead>
+          <table className="tbl" style={{ minWidth: 980 }}>
+            <thead><tr><th>Color</th><th>Marca</th><th>Nombre</th><th>Espesor</th><th>Hoja (largo × ancho)</th><th>Veta</th><th>Sentido de la veta</th><th>RH</th><th>Precio hoja</th><th /></tr></thead>
             <tbody>
               {boards.map((b) => (
                 <tr key={b.id}>
@@ -52,6 +52,11 @@ export function SettingsPage() {
                   <td style={{ width: 70 }}><NumField value={b.thickness} min={9} max={36} onChange={(v) => setBoard(b.id, { thickness: v as number })} /></td>
                   <td style={{ width: 170 }}><div className="row"><NumField value={b.sheetLength} min={500} max={4000} onChange={(v) => setBoard(b.id, { sheetLength: v as number })} /><NumField value={b.sheetWidth} min={300} max={2500} onChange={(v) => setBoard(b.id, { sheetWidth: v as number })} /></div></td>
                   <td><input type="checkbox" checked={b.grain} onChange={(e) => setBoard(b.id, { grain: e.target.checked, pattern: e.target.checked ? 'madera' : 'liso' })} /></td>
+                  <td style={{ width: 130 }}>{b.grain ? (
+                    <select className="input" value={b.grainDir ?? 'largo'} onChange={(e) => setBoard(b.id, { grainDir: e.target.value as Board['grainDir'] })}>
+                      <option value="largo">A lo largo</option><option value="ancho">A lo ancho</option>
+                    </select>
+                  ) : <span className="muted small">—</span>}</td>
                   <td><input type="checkbox" checked={b.rh} onChange={(e) => setBoard(b.id, { rh: e.target.checked })} /></td>
                   <td style={{ width: 120 }}><NumField value={b.price} max={10000000} onChange={(v) => setBoard(b.id, { price: v as number })} /></td>
                   <td><button className="iconbtn" disabled={boards.length <= 1} onClick={() => s.setBoards(boards.filter((x) => x.id !== b.id))}>✕</button></td>
@@ -61,6 +66,7 @@ export function SettingsPage() {
           </table>
         </div>
         <h3>Fondos</h3>
+        <p className="muted small" style={{ margin: 0 }}>En cada mueble (y en el generador) también puedes elegir el fondo de la misma melamina del cuerpo, con su mismo espesor (por ejemplo 18 mm): sus piezas salen de las mismas hojas.</p>
         <div className="grid2">
           {backs.map((b) => (
             <div key={b.id} className="row">
@@ -74,22 +80,25 @@ export function SettingsPage() {
       <section className="card pad stack">
         <h2>Herrajes y ganancia</h2>
         <div style={{ overflowX: 'auto' }}>
-          <table className="tbl" style={{ minWidth: 560 }}>
-            <thead><tr><th>Gama</th><th>Bisagra</th><th>Corredera (par)</th><th>Tirador</th><th>Soporte estante</th><th>% extra</th></tr></thead>
+          <table className="tbl" style={{ minWidth: 900 }}>
+            <thead><tr><th>Gama</th><th>Bisagra</th><th>Bisagra esquinera</th><th>Corredera (par)</th><th>Tirador</th><th>Gato hidráulico</th><th>Pata niveladora</th><th>% extra</th></tr></thead>
             <tbody>
               {(['basico', 'estandar', 'premium'] as Tier[]).map((t) => (
                 <tr key={t}>
                   <td><b>{TIER_LABELS[t]}</b></td>
                   <td><NumField value={prices.hardware[t].hinge} max={1000000} onChange={(v) => setHw(t, { hinge: v as number })} /></td>
+                  <td><NumField value={prices.hardware[t].cornerHinge} max={1000000} onChange={(v) => setHw(t, { cornerHinge: v as number })} /></td>
                   <td><NumField value={prices.hardware[t].slidePair} max={1000000} onChange={(v) => setHw(t, { slidePair: v as number })} /></td>
                   <td><NumField value={prices.hardware[t].handle} max={1000000} onChange={(v) => setHw(t, { handle: v as number })} /></td>
-                  <td><NumField value={prices.hardware[t].shelfSupport} max={100000} onChange={(v) => setHw(t, { shelfSupport: v as number })} /></td>
+                  <td><NumField value={prices.hardware[t].gasPiston} max={1000000} onChange={(v) => setHw(t, { gasPiston: v as number })} /></td>
+                  <td><NumField value={prices.hardware[t].leg} max={100000} onChange={(v) => setHw(t, { leg: v as number })} /></td>
                   <td><NumField value={prices.tierMarkup[t]} max={300} onChange={(v) => s.setPrices({ ...prices, tierMarkup: { ...prices.tierMarkup, [t]: v as number } })} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <p className="muted small" style={{ margin: 0 }}>Bisagra esquinera: une las dos puertas del esquinero en L. Gato hidráulico: para puertas que abren hacia arriba. Así recomiendas herrajes básicos, estándar o premium.</p>
         <div className="grid3">
           <NumField label="Cubrecanto por metro" value={prices.edgePerMeter} max={100000} onChange={(v) => s.setPrices({ ...prices, edgePerMeter: v as number })} />
           <NumField label="Extras fijos" suffix="transporte, instalación" value={prices.extras} max={100000000} onChange={(v) => s.setPrices({ ...prices, extras: v as number })} />
@@ -100,8 +109,7 @@ export function SettingsPage() {
           <NumField label="Puerta de vidrio con marco" suffix="por m²" value={prices.glassDoorPerM2 ?? 0} max={10000000} onChange={(v) => s.setPrices({ ...prices, glassDoorPerM2: v as number })} />
           <NumField label="LED con fuente" suffix="por metro" value={prices.ledPerMeter ?? 0} max={1000000} onChange={(v) => s.setPrices({ ...prices, ledPerMeter: v as number })} />
           <NumField label="Tornillo" suffix="por unidad" value={prices.screw ?? 0} max={10000} onChange={(v) => s.setPrices({ ...prices, screw: v as number })} />
-          <NumField label="Pata niveladora" suffix="por unidad" value={prices.leg ?? 0} max={100000} onChange={(v) => s.setPrices({ ...prices, leg: v as number })} />
-          <NumField label="Gato hidráulico (pistón)" suffix="por unidad" value={prices.gasPiston ?? 0} max={1000000} onChange={(v) => s.setPrices({ ...prices, gasPiston: v as number })} />
+          <NumField label="Soporte de estante" suffix="por unidad" value={prices.shelfSupport ?? 0} max={100000} onChange={(v) => s.setPrices({ ...prices, shelfSupport: v as number })} />
           <NumField label="Kit puerta corrediza" suffix="por hoja" value={prices.slidingKitPerDoor ?? 0} max={2000000} onChange={(v) => s.setPrices({ ...prices, slidingKitPerDoor: v as number })} />
           <NumField label="Riel de corrediza" suffix="por metro" value={prices.slidingRailPerMeter ?? 0} max={1000000} onChange={(v) => s.setPrices({ ...prices, slidingRailPerMeter: v as number })} />
         </div>

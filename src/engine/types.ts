@@ -20,6 +20,7 @@ export interface Board {
   sheetLength: number; // a lo largo de la veta
   sheetWidth: number;
   grain: boolean; // si tiene veta, las piezas no se giran
+  grainDir?: 'largo' | 'ancho'; // hacia dónde corre la veta en la hoja (por defecto a lo largo)
   rh: boolean; // resistente a la humedad
   price: number; // por hoja
 }
@@ -38,7 +39,10 @@ export interface HardwarePrices {
   hinge: number; // por bisagra
   slidePair: number; // por par de correderas
   handle: number; // por tirador
-  shelfSupport: number; // por soporte de estante
+  shelfSupport?: number; // (versiones anteriores) ahora es un precio único en Prices.shelfSupport
+  gasPiston: number; // gato hidráulico (pistón) para puertas hacia arriba
+  leg: number; // pata niveladora
+  cornerHinge: number; // bisagra esquinera (une las dos puertas del esquinero en L)
 }
 
 export interface Prices {
@@ -47,8 +51,9 @@ export interface Prices {
   glassDoorPerM2: number; // puertas de vidrio con marco
   ledPerMeter: number;
   screw: number; // por tornillo
-  leg: number; // por pata niveladora
-  gasPiston: number; // gato hidráulico (pistón) para puertas hacia arriba
+  shelfSupport: number; // por soporte de estante
+  leg?: number; // (versiones anteriores) ahora va por gama
+  gasPiston?: number; // (versiones anteriores) ahora va por gama
   slidingKitPerDoor: number; // ruedas y guías por hoja corrediza
   slidingRailPerMeter: number; // riel superior e inferior
   laborPerMeter: number; // mano de obra por metro lineal
@@ -128,6 +133,10 @@ export interface CabinetModule {
   /** Esquinero en L (una sola pieza): el mueble sigue por la otra pared.
    *  side: punta donde dobla (derecha o izquierda); length: cuánto ocupa en la otra pared, medido desde la pared de atrás */
   corner?: { side: 'left' | 'right'; length: number };
+  /** Esquinero en L: hacia dónde abren juntas las dos puertas (lado largo o lado de la punta) */
+  cornerOpen?: 'largo' | 'punta';
+  /** lado de las bisagras de las puertas sencillas (por defecto a la izquierda) */
+  hingeSide?: 'left' | 'right';
 }
 
 export interface RoomWall {
@@ -186,6 +195,8 @@ export interface Project {
   countertopColor?: string;
   laborMode?: LaborMode;
   laborValue?: number; // valor fijo de mano de obra
+  /** Melaminas con veta: toda la pieza sigue la veta, o solo los frentes (se aprovecha más la hoja) */
+  grainMode?: 'todo' | 'frentes';
   referenceImage?: string; // foto o boceto de referencia (imagen reducida)
   clientResponse?: ClientResponse | null;
   createdAt: string;
@@ -212,8 +223,9 @@ export interface Part {
   pos: [number, number, number]; // esquina mínima (x, y, z) en coordenadas del módulo
   material: 'board' | 'front' | 'back' | 'metal';
   cut: { length: number; width: number; edges: Edges } | null; // null = no se corta (no pasa)
-  group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+' };
+  group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string };
   leg?: boolean; // pieza del tramo que dobla (esquinero en L)
+  noHandle?: boolean; // frente sin tirador (hoja que va al lateral en el esquinero, cajón interno)
 }
 
 /** Pieza de la lista de cortes (agrupada) */
@@ -227,10 +239,12 @@ export interface CutPiece {
   edges: Edges;
   materialId: string;
   materialKind: 'board' | 'back';
+  front?: boolean; // pieza de frente (puertas, frentes de cajón): la que más se ve
 }
 
 export interface HardwareCount {
   hinges: number;
+  cornerHinges: number; // bisagras esquineras
   slidePairs: number;
   slideLengths: Record<string, number>;
   handles: number;

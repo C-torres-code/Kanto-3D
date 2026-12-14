@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { buildModule, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
+import { SAME_BOARD_BACK, buildModule, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
 import { useCatalog, useStore } from '../store';
 import { NumField } from './fields';
 import { FrontView } from './FrontView';
@@ -76,6 +76,14 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
             </select>
           </label>
           {m.corner && (
+            <label className="field"><span>Las puertas abren hacia</span>
+              <select className="input" value={m.cornerOpen ?? 'largo'} onChange={(e) => set({ cornerOpen: e.target.value as CabinetModule['cornerOpen'] })}>
+                <option value="largo">El lado largo</option>
+                <option value="punta">El lado de la punta</option>
+              </select>
+            </label>
+          )}
+          {m.corner && (
             <NumField label="Largo en la otra pared" suffix="desde la pared" value={m.corner.length} min={m.depth + 200} max={2000} onChange={(v) => set({ corner: { ...m.corner!, length: v as number } })} />
           )}
         </div>
@@ -143,6 +151,15 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
               </label>
             )}
             {(m.kind === 'bajo' || ex.countertop) && !hasFrontRail(m) && m.topGap === undefined && <p className="small muted" style={{ margin: 0 }}>Sin travesaño: las puertas y los cajones llegan hasta el borde superior.</p>}
+            {!m.corner && !(m.sliding ?? 0) && m.columns.some((c) => c.sections.some((x) => x.kind === 'puertas' && (x.count || 1) === 1 && x.opening !== 'arriba')) && (
+              <label className="field"><span>Bisagras de las puertas sencillas</span>
+                <select className="input" value={m.hingeSide ?? 'auto'} onChange={(e) => set({ hingeSide: e.target.value === 'auto' ? undefined : e.target.value as CabinetModule['hingeSide'] })}>
+                  <option value="auto">Automático</option>
+                  <option value="left">A la izquierda</option>
+                  <option value="right">A la derecha</option>
+                </select>
+              </label>
+            )}
             {(m.sliding ?? 0) > 0 && (
               <label className="field"><span>Rieles de las corredizas</span>
                 <select className="input" value={m.slidingMount ?? 'externa'} onChange={(e) => set({ slidingMount: e.target.value as CabinetModule['slidingMount'] })}>
@@ -175,6 +192,7 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
         <span>Fondo (trasero)</span>
         <select className="input" value={m.backId} onChange={(e) => set({ backId: e.target.value })}>
           {catalog.backs.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          <option value={SAME_BOARD_BACK}>Misma melamina del cuerpo ({findBoard(catalog, m.boardId).thickness} mm)</option>
         </select>
       </label>
 

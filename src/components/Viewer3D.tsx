@@ -16,6 +16,11 @@ export interface ViewerProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   open: boolean;
+  /** puertas y cajones abiertos uno por uno (id del grupo) */
+  openIds?: string[];
+  /** tocar una puerta o cajón la abre o la cierra (en el editor, solo con el mueble seleccionado) */
+  onToggleGroup?: (groupId: string) => void;
+  toggleWithoutSelect?: boolean;
   showDims: boolean;
   room?: Room;
   countertop?: string;
@@ -108,6 +113,9 @@ export default function Viewer3D(props: ViewerProps) {
             back={props.backs.find((x) => x.id === m.backId) ?? props.backs[0]}
             selected={m.id === props.selectedId}
             open={props.open}
+            openIds={props.openIds}
+            onToggleGroup={props.onToggleGroup}
+            toggleWithoutSelect={!!props.toggleWithoutSelect}
             showDims={props.showDims}
             onSelect={props.onSelect}
             countertop={ct}
@@ -184,10 +192,11 @@ function materialFor(b: Board | BackBoard, isBack: boolean): Mat {
 
 interface ModuleMeshProps {
   m: CabinetModule; parts: Part[]; board: Board; front: Board; back: BackBoard; selected: boolean; open: boolean; showDims: boolean;
+  openIds?: string[]; onToggleGroup?: (groupId: string) => void; toggleWithoutSelect: boolean;
   onSelect: (id: string) => void; countertop: ReturnType<typeof findCountertop>; ledIntensity: number; xray: boolean; explode: boolean;
 }
 
-function ModuleMesh({ m, parts, board, front, back, selected, open, showDims, onSelect, countertop, ledIntensity, xray, explode }: ModuleMeshProps) {
+function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onToggleGroup, toggleWithoutSelect, showDims, onSelect, countertop, ledIntensity, xray, explode }: ModuleMeshProps) {
   const groups = useMemo(() => {
     const fixed: Part[] = [];
     const moving = new Map<string, Part[]>();
@@ -195,8 +204,16 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, showDims, on
       if (p.group) moving.set(p.group.id, [...(moving.get(p.group.id) ?? []), p]);
       else fixed.push(p);
     }
-    return { fixed, moving: [...moving.values()] };
+    const all = [...moving.values()];
+    // las hojas que se doblan (esquinero en L) se dibujan dentro de la hoja a la que van unidas
+    const children = new Map<string, Part[][]>();
+    for (const ps of all) {
+      const parent = ps[0].group!.parent;
+      if (parent) children.set(parent, [...(children.get(parent) ?? []), ps]);
+    }
+    return { fixed, moving: all.filter((ps) => !ps[0].group!.parent), children };
   }, [parts]);
+  const canToggle = !!onToggleGroup && (selected || toggleWithoutSelect);
   const decor = useMemo(() => moduleDecor(m, countertop), [m, countertop]);
   const hardware = useMemo(() => {
     const fixed: Prim[] = [];
@@ -224,7 +241,9 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, showDims, on
         </group>
       ))}
       {groups.moving.map((ps) => (
-        <MovingGroup key={ps[0].group!.id} parts={ps} mats={mats} open={open} selected={selected} depth={m.depth} xray={xray} handles={m.handle !== 'sin'} upper={m.kind === 'alto'} explodeOffset={off(ps[0])} hardware={hardware.byGroup.get(ps[0].group!.id) ?? []} />
+        <MovingGroup key={ps[0].group!.id} parts={ps} mats={mats} open={open || !!openIds?.includes(ps[0].group!.id)} selected={selected} depth={m.depth} xray={xray} handles={m.handle !== 'sin'} upper={m.kind === 'alto'} explodeOffset={off(ps[0])} hardware={hardware.byGroup.get(ps[0].group!.id) ?? []}
+          kids={(groups.children.get(ps[0].group!.id) ?? []).map((c) => ({ parts: c, hardware: hardware.byGroup.get(c[0].group!.id) ?? [] }))}
+          onToggle={canToggle ? () => onToggleGroup!(ps[0].group!.id) : undefined} />
       ))}
       {!explode && decor.map((d, i) => <PrimMesh key={i} prim={d} ledIntensity={ledIntensity} xray={xray} />)}
       {!explode && hardware.fixed.map((d, i) => <PrimMesh key={`hw${i}`} prim={d} xray={xray} />)}
@@ -305,20 +324,22 @@ function PrimMesh({ prim, offset = [0, 0, 0], ledIntensity = 0, xray = false }: 
   );
 }
 
-function MovingGroup({ parts, mats, open, selected, depth, xray, handles, upper, explodeOffset, hardware }: {
+function MovingGroup({ parts, mats, open, selected, depth, xray, handles, upper, explodeOffset, hardware, kids = [], onToggle, base }: {
   parts: Part[]; mats: Record<Part['material'], Mat>; open: boolean; selected: boolean; depth: number; xray: boolean; handles: boolean; upper: boolean; explodeOffset: [number, number, number]; hardware: Prim[];
+  kids?: { parts: Part[]; hardware: Prim[] }[]; onToggle?: () => void; base?: [number, number, number];
 }) {
   const ref = useRef<THREE.Group>(null);
   const g = parts[0].group!;
-  const pivot: [number, number, number] = (g.type === 'door' || g.type === 'lift') && g.pivot ? g.pivot : [0, 0, 0];
+  const pivot: [number, number, number] = (g.type === 'door' || g.type === 'lift' || g.type === 'fold') && g.pivot ? g.pivot : [0, 0, 0];
   const target = open ? 1 : 0;
   const state = useRef(0);
   useFrame((_, dt) => {
     if (!ref.current) return;
     state.current += (target - state.current) * Math.min(1, dt * 6);
     const k = state.current;
-    if (g.type === 'door') {
-      const ang = (Math.PI / 180) * 100 * k;
+    if (g.type === 'door' || g.type === 'fold') {
+      // 90°: con el eje en la cara de afuera, las puertas vecinas quedan paralelas y no se cruzan
+      const ang = (Math.PI / 180) * 90 * k;
       ref.current.rotation.y = g.hinge === 'left' ? -ang : ang;
     } else if (g.type === 'lift') {
       ref.current.rotation.x = -((Math.PI / 180) * 95 * k); // abre hacia arriba
@@ -331,15 +352,20 @@ function MovingGroup({ parts, mats, open, selected, depth, xray, handles, upper,
   const isFront = (p: Part) => p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'corrediza';
   const fronts = parts.filter(isFront);
   const rest = parts.filter((p) => !isFront(p));
+  const at: [number, number, number] = base ? [pivot[0] - base[0], pivot[1] - base[1], pivot[2] - base[2]] : [pivot[0] + explodeOffset[0], pivot[1] + explodeOffset[1], pivot[2] + explodeOffset[2]];
+  const click = onToggle ? (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onToggle(); } : undefined;
   return (
-    <group position={[pivot[0] + explodeOffset[0], pivot[1] + explodeOffset[1], pivot[2] + explodeOffset[2]]}>
+    <group position={at} onClick={click}>
       <group ref={ref}>
         {fronts.map((p) => (p.glass
           ? glassDoorPrims(p).map((pr, i) => <PrimMesh key={`${p.id}-${i}`} prim={pr} offset={pivot} xray={xray} />)
           : <PartMesh key={p.id} p={p} mat={mats[p.material]} selected={selected} offset={pivot} xray={xray} />))}
         {rest.map((p) => <PartMesh key={p.id} p={p} mat={mats[p.material]} selected={selected} offset={pivot} xray={xray} carcass />)}
-        {handles && fronts.map((p) => <PrimMesh key={`h${p.id}`} prim={{ ...handlePrim(p, upper), hardware: true }} offset={pivot} xray={xray} />)}
+        {handles && fronts.filter((p) => !p.noHandle).map((p) => <PrimMesh key={`h${p.id}`} prim={{ ...handlePrim(p, upper), hardware: true }} offset={pivot} xray={xray} />)}
         {hardware.map((h, i) => <PrimMesh key={`hw${i}`} prim={h} offset={pivot} xray={xray} />)}
+        {kids.map((c) => (
+          <MovingGroup key={c.parts[0].group!.id} parts={c.parts} mats={mats} open={open} selected={selected} depth={depth} xray={xray} handles={handles} upper={upper} explodeOffset={[0, 0, 0]} hardware={c.hardware} base={pivot} />
+        ))}
       </group>
     </group>
   );

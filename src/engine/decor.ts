@@ -122,10 +122,12 @@ export function handlePrim(p: Part, upper = false): Prim {
     // puerta del tramo que dobla (esquinero en L): tirador en su cara, junto a la esquina
     const hx = p.group.face === 'x-' ? p.pos[0] - 20 : p.pos[0] + sx + 8;
     const y = upper ? p.pos[1] + 40 : p.pos[1] + sy / 2 - len / 2;
-    return { name: 'Tirador', size: [12, len, 12], pos: [hx, y, p.pos[2] + 34], color, metal: true };
+    // va en la punta libre de la hoja (lejos de la esquina, donde se une con la otra)
+    return { name: 'Tirador', size: [12, len, 12], pos: [hx, y, p.pos[2] + sz - 46], color, metal: true };
   }
   // corrediza: tirador en el borde que queda a la vista; batiente: en el lado contrario a la bisagra
-  const atRight = p.role === 'corrediza' ? p.pos[0] > 1 : p.group?.hinge === 'left';
+  // hoja que se dobla (esquinero): el tirador va en el borde libre, lejos de la unión
+  const atRight = p.role === 'corrediza' ? p.pos[0] > 1 : p.group?.type === 'fold' && p.group.pivot ? p.group.pivot[0] < p.pos[0] + sx / 2 : p.group?.hinge === 'left';
   const x = atRight ? p.pos[0] + sx - 46 : p.pos[0] + 34;
   const y = upper ? p.pos[1] + 40 : p.pos[1] + sy / 2 - len / 2;
   return { name: 'Tirador', size: [12, len, 12], pos: [x, y, z], color, metal: true };
@@ -143,6 +145,17 @@ export function hardwarePrims(m: CabinetModule, parts: Part[]): { prim: Prim; gr
   for (const p of parts) {
     const [x, y, z] = p.pos;
     const [w, h, d] = p.size;
+    if (p.role === 'puerta' && p.group?.type === 'fold' && p.group.pivot) {
+      // bisagras esquineras: unen las dos hojas del esquinero por dentro, en la esquina
+      const n = hingesForDoor(h);
+      const ft = Math.min(w, d);
+      const [px, , pz] = p.group.pivot;
+      for (let k = 0; k < n; k++) {
+        const hy = n === 1 ? y + h / 2 : y + 100 + (k * (h - 200)) / (n - 1);
+        hw({ name: 'Bisagra esquinera', size: [34, 48, 34], pos: [px - 17, hy - 24, pz - ft - 36], color: STEEL, metal: true }, p.group.id);
+      }
+      continue;
+    }
     if (p.role === 'puerta' && p.group?.type === 'door' && p.group.face) {
       // puerta del tramo que dobla: bisagras en la punta, por dentro
       const n = hingesForDoor(h);

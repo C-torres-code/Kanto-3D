@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, moduleFootprint, UP_Y,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, SAME_BOARD_BACK, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -548,4 +548,146 @@ test('corredizas con rieles por dentro: hojas entre laterales y el interior se c
   const ext = generateCloset({ length: 2400, height: 2400, depth: 620, doors: 'corredizas', drawers: true, handle: 'barra', boardId: 'tm-blanco', backId: 'fondo-blanco-3' });
   const resExt = computeProject({ ...newProject('e'), modules: ext.modules }, catalog);
   assert.ok(res.hardware.slidingRail < resExt.hardware.slidingRail);
+});
+
+// ---- Mejoras: herrajes por gama, veta, fondo de melamina, esquinero con bisagra esquinera, puertas sin cruces, cajones internos ----
+
+test('herrajes por gama: gatos, patas y bisagras esquineras; precios viejos se completan', () => {
+  const r = generateKitchen({ ...kitchenBase, shape: 'L', wallA: 3600, wallB: 2800 });
+  const res = computeProject({ ...newProject('k'), modules: r.modules }, catalog);
+  assert.ok(res.hardware.cornerHinges > 0, 'el esquinero cuenta bisagras esquineras');
+  for (const t of ['basico', 'estandar', 'premium'] as const) {
+    const lines = res.budgets[t].lines;
+    const ch = lines.find((l) => l.label === 'Bisagras esquineras')!;
+    assert.equal(ch.unitPrice, DEFAULT_PRICES.hardware[t].cornerHinge);
+    const legs = lines.find((l) => l.label === 'Patas niveladoras')!;
+    assert.equal(legs.unitPrice, DEFAULT_PRICES.hardware[t].leg);
+  }
+  assert.ok(res.budgets.premium.total > res.budgets.basico.total);
+  // precios guardados con la versión anterior (sin los campos nuevos) siguen funcionando
+  const old: any = { ...DEFAULT_PRICES, hardware: { basico: { hinge: 1, slidePair: 1, handle: 1, shelfSupport: 777 }, estandar: { hinge: 1, slidePair: 1, handle: 1, shelfSupport: 777 }, premium: { hinge: 1, slidePair: 1, handle: 1, shelfSupport: 777 } } };
+  delete old.shelfSupport;
+  const n = normalizePrices(old);
+  assert.equal(n.shelfSupport, 777);
+  assert.equal(n.hardware.premium.gasPiston, DEFAULT_PRICES.hardware.premium.gasPiston);
+  assert.equal(n.hardware.basico.hinge, 1);
+});
+
+test('veta: a lo ancho gira las piezas; "solo frentes" deja girar las de adentro', () => {
+  const pcs = [{ key: 'a', name: 'Lateral', length: 700, width: 500, qty: 2 }];
+  const ancho = optimize(pcs, { sheetLength: 2440, sheetWidth: 1830, kerf: 4, trim: 10, grain: true, grainDir: 'ancho' });
+  for (const p of ancho.sheets[0].placements) {
+    assert.equal(Math.round(p.h), 700, 'el largo de la pieza va a lo ancho de la hoja (sentido de la veta)');
+    assert.equal(p.rotated, false, 'no cuenta como girada: sigue la veta');
+  }
+  const largo = optimize(pcs, { sheetLength: 2440, sheetWidth: 1830, kerf: 4, trim: 10, grain: true, grainDir: 'largo' });
+  for (const p of largo.sheets[0].placements) assert.equal(Math.round(p.w), 700);
+
+  const wood = { ...DEFAULT_BOARDS.find((b) => b.grain)!, id: 'wood-x' };
+  const cat2: Catalog = { ...catalog, boards: [...catalog.boards, wood] };
+  const r = generateKitchen({ ...kitchenBase, shape: 'lineal', wallA: 4200, boardId: wood.id, frontBoardId: wood.id });
+  const all = computeProject({ ...newProject('k'), modules: r.modules, grainMode: 'todo' }, cat2);
+  const fr = computeProject({ ...newProject('k'), modules: r.modules, grainMode: 'frentes' }, cat2);
+  const sheets = (x: typeof all) => x.plans.filter((p) => p.kind === 'board').reduce((s, p) => s + p.sheets.length, 0);
+  assert.ok(sheets(fr) <= sheets(all), `solo frentes no usa más hojas (${sheets(fr)} vs ${sheets(all)})`);
+  const frontKeys = new Set(fr.cutPieces.filter((c) => c.front).map((c) => c.key));
+  for (const pl of fr.plans) for (const sh of pl.sheets) for (const p of sh.placements) if (frontKeys.has(p.pieceKey)) assert.equal(p.rotated, false, 'los frentes siempre siguen la veta');
+  for (const pl of all.plans) if (pl.kind === 'board') for (const sh of pl.sheets) for (const p of sh.placements) assert.equal(p.rotated, false);
+});
+
+test('fondo de la misma melamina: 18 mm y sale de las hojas del mueble', () => {
+  const m = { ...tpl('bajo-2p'), backId: SAME_BOARD_BACK };
+  const { parts } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  const fondos = parts.filter((p) => p.role === 'fondo');
+  assert.ok(fondos.length > 0);
+  for (const f of fondos) { assert.equal(f.material, 'board'); assert.equal(f.size[2], board.thickness); }
+  const lat = parts.find((p) => p.role === 'lateral')!;
+  assert.equal(lat.cut!.width, 560 - board.thickness, 'los laterales se acortan por el fondo grueso');
+  const res = computeProject({ ...newProject('k'), modules: [m] }, catalog);
+  assert.ok(!res.plans.some((p) => p.kind === 'back'), 'sin cajones no se compra hoja de fondo');
+  assert.ok(res.cutPieces.some((c) => c.name.startsWith('Fondo en melamina') && c.materialId === board.id));
+  assert.ok(assemblySteps(m, parts).some((s) => s.title.includes('melamina')));
+});
+
+/** Caja de una puerta abierta a 90° (en el mundo), girando sobre su eje */
+function openDoorWorld(m: CabinetModule, p: { pos: [number, number, number]; size: [number, number, number]; group?: any }) {
+  const g = p.group;
+  const th = (g.hinge === 'left' ? -90 : 90) * Math.PI / 180;
+  const [px, , pz] = g.pivot;
+  const xs: number[] = [], zs: number[] = [];
+  for (const x of [p.pos[0], p.pos[0] + p.size[0]]) for (const z of [p.pos[2], p.pos[2] + p.size[2]]) {
+    const rx = x - px, rz = z - pz;
+    xs.push(px + rx * Math.cos(th) + rz * Math.sin(th));
+    zs.push(pz - rx * Math.sin(th) + rz * Math.cos(th));
+  }
+  return partWorld(m, { pos: [Math.min(...xs), p.pos[1], Math.min(...zs)], size: [Math.max(...xs) - Math.min(...xs), p.size[1], Math.max(...zs) - Math.min(...zs)] });
+}
+
+test('abrir todas las puertas: ninguna se cruza con otra', () => {
+  const layouts = [
+    generateKitchen({ ...kitchenBase, shape: 'lineal', wallA: 4200 }).modules,
+    generateKitchen({ ...kitchenBase, shape: 'L', wallA: 3600, wallB: 2800 }).modules,
+    generateKitchen({ ...kitchenBase, shape: 'L', wallA: 4000, wallB: 3000 }).modules,
+    generateKitchen({ ...kitchenBase, shape: 'U', wallA: 3800, wallB: 2800, wallC: 2800 }).modules,
+    generateKitchen({ ...kitchenBase, shape: 'L', wallA: 4000, wallB: 3000, corner: 'ciego' }).modules,
+    generateCloset({ length: 3000, height: 2400, depth: 600, doors: 'batientes', drawers: true, handle: 'barra', boardId: board.id, backId: back.id } as any).modules,
+  ];
+  for (const mods of layouts) {
+    const res = computeProject({ ...newProject('k'), modules: mods }, catalog);
+    const doors = mods.flatMap((m) => res.partsByModule[m.id].filter((p) => p.role === 'puerta' && p.group?.type === 'door' && !p.group.face).map((p) => ({ m, p, b: openDoorWorld(m, p) })));
+    assert.ok(doors.length > 2);
+    for (let i = 0; i < doors.length; i++) for (let j = i + 1; j < doors.length; j++) {
+      assert.ok(!overlaps(doors[i].b, doors[j].b), `se cruzan ${doors[i].p.name} de ${doors[i].m.name} ${doors[i].m.position.x},${doors[i].m.position.z} ${doors[i].p.group?.id} y ${doors[j].p.name} de ${doors[j].m.name} ${doors[j].m.position.x},${doors[j].m.position.z} ${doors[j].p.group?.id} ${JSON.stringify(doors[i].b)} ${JSON.stringify(doors[j].b)}`);
+    }
+  }
+});
+
+test('esquinero en L: hojas unidas con bisagra esquinera que abren juntas', () => {
+  for (const open of ['largo', 'punta'] as const) for (const side of ['right', 'left'] as const) {
+    const m = { ...tpl('bajo-esquinero-l'), corner: { side, length: 950 }, cornerOpen: open };
+    const { parts, hardware } = buildModule(m, board, back, DEFAULT_SETTINGS);
+    const doors = parts.filter((p) => p.role === 'puerta');
+    const root = doors.find((d) => d.group?.type === 'door')!;
+    const fold = doors.find((d) => d.group?.type === 'fold')!;
+    assert.ok(root && fold, 'una hoja al lateral y otra doblada');
+    assert.equal(fold.group!.parent, root.group!.id, 'la hoja doblada va unida a la otra');
+    assert.equal((open === 'largo') === !root.group!.face, true, 'abre hacia el lado elegido');
+    assert.equal(hardware.cornerHinges, hardware.hinges);
+    assert.ok(root.noHandle && !fold.noHandle, 'el tirador va en la hoja libre');
+    // simula la apertura: la hoja doblada queda paralela y por delante de la otra, dentro del ancho del mueble
+    const th = (fold.group!.hinge === 'left' ? -90 : 90) * Math.PI / 180;
+    const [jx, , jz] = fold.group!.pivot!;
+    const pts: [number, number][] = [];
+    for (const x of [fold.pos[0], fold.pos[0] + fold.size[0]]) for (const z of [fold.pos[2], fold.pos[2] + fold.size[2]]) pts.push([jx + (x - jx) * Math.cos(th) + (z - jz) * Math.sin(th), jz - (x - jx) * Math.sin(th) + (z - jz) * Math.cos(th)]);
+    const fx0 = Math.min(...pts.map((p) => p[0])), fx1 = Math.max(...pts.map((p) => p[0]));
+    const fz0 = Math.min(...pts.map((p) => p[1])), fz1 = Math.max(...pts.map((p) => p[1]));
+    const rb = { x0: root.pos[0], x1: root.pos[0] + root.size[0], z0: root.pos[2], z1: root.pos[2] + root.size[2] };
+    const e = 0.5;
+    const cross = fx0 < rb.x1 - e && rb.x0 < fx1 - e && fz0 < rb.z1 - e && rb.z0 < fz1 - e;
+    assert.ok(!cross, `${open}/${side}: la hoja doblada no se mete en la otra`);
+    const parallel = root.group!.face ? fx1 - fx0 < fz1 - fz0 : fx1 - fx0 > fz1 - fz0;
+    assert.ok(parallel, `${open}/${side}: queda paralela a la hoja que va al lateral`);
+  }
+});
+
+test('cajones internos de clóset: frente con reborde y cuelgan desde el estante de arriba', () => {
+  const m: CabinetModule = { ...tpl('bajo-2p'), kind: 'closet', height: 2400, width: 900, depth: 600, plinth: 80, columns: [col([sec('puertas', 2, 'auto', { innerDrawers: 2, shelves: 1 }), sec('estantes', 1, 900)])] };
+  const { parts, warnings } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  assert.ok(!warnings.some((w) => w.level === 'error'), warnings.map((w) => w.message).join(' | '));
+  const fixed = parts.find((p) => p.role === 'estante_fijo')!;
+  const fronts = parts.filter((p) => p.name === 'Frente de cajón interno').sort((a, b) => b.pos[1] - a.pos[1]);
+  assert.equal(fronts.length, 2);
+  const topFront = fronts[0].pos[1] + fronts[0].size[1];
+  assert.ok(fixed.pos[1] - topFront >= 0 && fixed.pos[1] - topFront < 5, `el primer cajón empieza bajo el estante (${fixed.pos[1] - topFront} mm)`);
+  for (const f of fronts) {
+    const box = parts.filter((p) => p.group?.id === f.group!.id && p.role === 'cajon_lado');
+    const bx0 = Math.min(...box.map((b) => b.pos[0])), bx1 = Math.max(...box.map((b) => b.pos[0] + b.size[0]));
+    assert.ok(f.pos[0] < bx0 - 5 && f.pos[0] + f.size[0] > bx1 + 5, 'el frente es más ancho que la caja (tapa las correderas)');
+    const lat = parts.filter((p) => p.role === 'lateral');
+    assert.ok(f.pos[0] >= lat[0].pos[0] + lat[0].size[0] && f.pos[0] + f.size[0] <= lat[1].pos[0], 'queda por dentro de los laterales');
+    assert.ok(f.noHandle);
+  }
+  // los estantes de las puertas quedan debajo de los cajones
+  const shelf = parts.filter((p) => p.role === 'estante' && p.pos[1] < fixed.pos[1]);
+  for (const s of shelf) assert.ok(s.pos[1] + s.size[1] < fronts[1].pos[1]);
 });

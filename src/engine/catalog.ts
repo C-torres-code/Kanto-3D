@@ -60,15 +60,14 @@ export const DEFAULT_PRICES: Prices = {
   glassDoorPerM2: 320000,
   ledPerMeter: 28000,
   screw: 120,
-  leg: 3500,
-  gasPiston: 18000,
+  shelfSupport: 300,
   slidingKitPerDoor: 45000,
   slidingRailPerMeter: 28000,
   laborPerMeter: 320000,
   hardware: {
-    basico: { hinge: 2800, slidePair: 16000, handle: 5000, shelfSupport: 250 },
-    estandar: { hinge: 4500, slidePair: 24000, handle: 9000, shelfSupport: 300 },
-    premium: { hinge: 9500, slidePair: 52000, handle: 18000, shelfSupport: 450 },
+    basico: { hinge: 2800, slidePair: 16000, handle: 5000, gasPiston: 12000, leg: 2500, cornerHinge: 9000 },
+    estandar: { hinge: 4500, slidePair: 24000, handle: 9000, gasPiston: 18000, leg: 3500, cornerHinge: 15000 },
+    premium: { hinge: 9500, slidePair: 52000, handle: 18000, gasPiston: 38000, leg: 6000, cornerHinge: 32000 },
   },
   tierMarkup: { basico: 0, estandar: 10, premium: 25 },
   laborPercent: 100,
@@ -101,7 +100,14 @@ export const TIER_DESCRIPTIONS = {
 
 /** Completa precios y colores guardados con versiones anteriores de la app */
 export function normalizePrices(p: Partial<Prices> | undefined): Prices {
-  return { ...DEFAULT_PRICES, ...(p ?? {}), hardware: { ...DEFAULT_PRICES.hardware, ...(p?.hardware ?? {}) }, tierMarkup: { ...DEFAULT_PRICES.tierMarkup, ...(p?.tierMarkup ?? {}) } };
+  const hardware = {} as Prices['hardware'];
+  for (const t of ['basico', 'estandar', 'premium'] as const) {
+    const saved = p?.hardware?.[t];
+    hardware[t] = { ...DEFAULT_PRICES.hardware[t], ...(saved ?? {}) };
+  }
+  // el soporte de estante pasó de ir por gama a un precio único
+  const shelfSupport = p?.shelfSupport ?? p?.hardware?.estandar?.shelfSupport ?? DEFAULT_PRICES.shelfSupport;
+  return { ...DEFAULT_PRICES, ...(p ?? {}), shelfSupport, hardware, tierMarkup: { ...DEFAULT_PRICES.tierMarkup, ...(p?.tierMarkup ?? {}) } };
 }
 export function withDefaultBoards(boards: Board[] | undefined): Board[] {
   if (!boards?.length) return [...DEFAULT_BOARDS];

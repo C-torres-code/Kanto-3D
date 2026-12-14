@@ -20,7 +20,7 @@ export function CutPlan({ result }: { result: ProjectResult }) {
           {plan.unplaced.length > 0 && <div className="alert error">Piezas que no caben en la hoja: {plan.unplaced.map((u) => `${u.name} ${u.length}×${u.width}`).join(', ')}</div>}
         </div>
       ))}
-      <p className="muted small">Las piezas respetan la veta y dejan el grosor del disco entre cortes. Puedes ajustar el disco y el refilado en "Mis precios y taller".</p>
+      <p className="muted small">Las piezas con veta se cortan con su largo en el sentido de la veta de la hoja; ↻ marca las piezas giradas (solo pasa en melaminas sin veta o, con "Solo los frentes", en las piezas de adentro). Se deja el grosor del disco entre cortes. Puedes ajustar el disco y el refilado en "Mis precios y taller".</p>
     </div>
   );
 }

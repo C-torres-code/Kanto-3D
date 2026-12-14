@@ -77,7 +77,7 @@ async function buildGlb({ modules, partsByModule, boards, backs, countertop }: O
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(...p.size), mat);
       mesh.position.set(p.pos[0] + p.size[0] / 2, p.pos[1] + p.size[1] / 2, p.pos[2] + p.size[2] / 2);
       g.add(mesh);
-      if ((p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'corrediza') && m.handle !== 'sin' && !p.name.includes('interno')) g.add(primMesh(handlePrim(p, m.kind === 'alto')));
+      if ((p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'corrediza') && m.handle !== 'sin' && !p.name.includes('interno') && !p.noHandle) g.add(primMesh(handlePrim(p, m.kind === 'alto')));
     }
     for (const d of moduleDecor(m, ct)) g.add(primMesh(d));
     root.add(g);

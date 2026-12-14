@@ -148,6 +148,29 @@ function cornerUpper(ctx: Ctx, blind: 'left' | 'right', o: KitchenOptions) {
   return mod(ctx, 'alto', 'Alacena esquinera', CORNER_UP_W, upperHeight(o), UP_D, [], { led: o.led }, o.upperFrontBoardId, blind === 'right' ? [doorCol, blindCol] : [blindCol, doorCol]);
 }
 
+/** Las puertas sencillas junto a una esquina abren hacia afuera de la esquina:
+ *  así, con todas las puertas abiertas, no se cruzan con las de la otra pared. */
+function hingeAwayFromCorners(mods: CabinetModule[], o: KitchenOptions, A: number) {
+  const near = 1400; // solo los muebles cercanos a la esquina
+  for (const m of mods) {
+    if (m.corner || !m.wall || m.wall === 'isla') continue;
+    let start = Infinity; // distancia de la punta local x=0 a una esquina
+    let end = Infinity; // distancia de la punta local x=ancho a una esquina
+    const two = o.shape === 'L' || o.shape === 'U';
+    if (m.wall === 'A') {
+      if (o.shape === 'U') start = m.position.x;
+      if (two) end = A - (m.position.x + m.width);
+    } else if (m.wall === 'B' && two) {
+      start = m.position.z;
+    } else if (m.wall === 'C' && o.shape === 'U') {
+      end = m.position.z - m.width; // en la pared C el ancho corre hacia la pared A
+    }
+    const d = Math.min(start, end);
+    if (d > near) continue;
+    m.hingeSide = start <= end ? 'right' : 'left';
+  }
+}
+
 /** Esquinero en L: un solo mueble que ocupa toda la esquina, con puerta en cada cara */
 function cornerLBase(ctx: Ctx, side: 'left' | 'right') {
   return { ...mod(ctx, 'bajo', 'Esquinero en L', CORNER_L_BASE, BASE_H, BASE_D, [sec('puertas', 2, 'auto', { shelves: 1 })], { countertop: true }), corner: { side, length: CORNER_L_BASE } };
@@ -322,6 +345,7 @@ export function generateKitchen(o: KitchenOptions): LayoutResult {
     if (roomDepth - 2 * BASE_D < 900) warnings.push('El pasillo entre los muebles queda de menos de 90 cm.');
   }
 
+  hingeAwayFromCorners(ctx.modules, o, A);
   return { modules: ctx.modules, room: { shape: o.shape, walls, height: o.height, depth: roomDepth || undefined }, warnings };
 }
 

@@ -6,6 +6,7 @@ const SHELF_SETBACK = 20; // estantes móviles retirados del frente
 const TRAVESANO = 100; // ancho de travesaños
 const INNER_DRAWER_SLOT = 180; // alto de cada cajón interno detrás de puertas
 const INNER_DRAWER_SETBACK = 25; // cajones internos retirados para que cierre la puerta
+const INNER_FRONT_GAP = 3; // luz entre el frente del cajón interno (con reborde) y los laterales
 const SLIDING_OVERLAP = 30; // traslape entre hojas corredizas
 export const SLIDE_IN_ZONE = 60; // espacio que ocupan las corredizas por dentro (dos rieles)
 
@@ -60,7 +61,7 @@ export interface ModuleBuild {
 }
 
 export function emptyHardware(): HardwareCount {
-  return { hinges: 0, slidePairs: 0, slideLengths: {}, handles: 0, shelfSupports: 0, screws: 0, legs: 0, glassArea: 0, rails: 0, gasPistons: 0, slidingDoors: 0, slidingRail: 0 };
+  return { hinges: 0, cornerHinges: 0, slidePairs: 0, slideLengths: {}, handles: 0, shelfSupports: 0, screws: 0, legs: 0, glassArea: 0, rails: 0, gasPistons: 0, slidingDoors: 0, slidingRail: 0 };
 }
 
 /** ¿Lleva travesaño delantero arriba? Por defecto sí en los muebles con mesón */
@@ -75,7 +76,23 @@ export function frontTopGap(m: CabinetModule, settings: Settings): number {
   return hasFrontRail(m) ? (settings.counterTopGap ?? 50) : 0;
 }
 
+/** Fondo hecho de la misma melamina del mueble (mismo calibre, p. ej. 18 mm) */
+export const SAME_BOARD_BACK = 'misma-melamina';
+
 export function buildModule(m: CabinetModule, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
+  if (m.backId !== SAME_BOARD_BACK) return buildModuleRaw(m, board, back, settings, back.thickness);
+  // fondo de melamina: se arma con el espesor de la hoja y sus piezas salen de las mismas hojas del mueble
+  const sameBack: BackBoard = { ...back, id: board.id, name: `${board.name} ${board.thickness} mm`, color: board.color, thickness: board.thickness, sheetLength: board.sheetLength, sheetWidth: board.sheetWidth };
+  const b = buildModuleRaw(m, board, sameBack, settings, back.thickness);
+  for (const p of b.parts) {
+    if (p.role !== 'fondo') continue;
+    p.material = 'board';
+    p.name = p.name.replace('Fondo', 'Fondo en melamina');
+  }
+  return b;
+}
+
+function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, settings: Settings, drawerBottomT: number): ModuleBuild {
   const parts: Part[] = [];
   const hw = emptyHardware();
   const warnings: Warning[] = [];
@@ -200,7 +217,7 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
     add('cajon_lado', `Lateral de ${label}`, [t, bh, slide], [bx + boxW - t, by, zb], 'board', { length: slide, width: bh, edges: E(true) }, grp);
     add('cajon_frente_int', `Frente/trasera de ${label}`, [boxW - 2 * t, bh, t], [bx + t, by, frontZ - t], 'board', { length: boxW - 2 * t, width: bh, edges: E(true) }, grp);
     add('cajon_frente_int', `Frente/trasera de ${label}`, [boxW - 2 * t, bh, t], [bx + t, by, zb], 'board', { length: boxW - 2 * t, width: bh, edges: E(true) }, grp);
-    add('cajon_fondo', `Piso de ${label}`, [boxW, Math.max(3, bt || 3), slide], [bx, by - Math.max(3, bt || 3), zb], 'back', { length: slide, width: boxW, edges: E() }, grp);
+    add('cajon_fondo', `Piso de ${label}`, [boxW, Math.max(3, drawerBottomT), slide], [bx, by - Math.max(3, drawerBottomT), zb], 'back', { length: slide, width: boxW, edges: E() }, grp);
     hw.slidePairs += 1;
     hw.slideLengths[String(slide)] = (hw.slideLengths[String(slide)] || 0) + 1;
     if (inner && bh >= 180) {
@@ -260,10 +277,10 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
       const fy0 = bottom + g / 2;
       const fy1 = top - g / 2;
 
-      const addShelves = (count: number, fromY = y) => {
+      const addShelves = (count: number, fromY = y, toY = y + sh) => {
         const sw = cw - 2;
         const sd = DcIn - SHELF_SETBACK;
-        const space = y + sh - fromY;
+        const space = toY - fromY;
         for (let q = 1; q <= count; q++) {
           const yy = fromY + (q * space) / (count + 1) - t / 2;
           add('estante', 'Estante', [sw, t, sd], [x0 + 1, yy, zIn], 'board', { length: sw, width: sd, edges: E(true) });
@@ -280,12 +297,12 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
           const up = sec.opening === 'arriba';
           for (let k = 0; k < c; k++) {
             const dx = fx0 + k * (dw + g);
-            const hinge: 'left' | 'right' = c === 2 ? (k === 0 ? 'left' : 'right') : i >= nc / 2 && nc > 1 ? 'right' : 'left';
+            const hinge: 'left' | 'right' = c === 2 ? (k === 0 ? 'left' : 'right') : m.hingeSide ?? (i >= nc / 2 && nc > 1 ? 'right' : 'left');
             const gid = `${m.id}-door-${i}-${j}-${k}`;
             const glass = !!sec.glass;
             const group: Part['group'] = up
               ? { id: gid, type: 'lift', pivot: [dx, fy1, D] }
-              : { id: gid, type: 'door', hinge, pivot: [hinge === 'left' ? dx : dx + dw, fy0, D] };
+              : { id: gid, type: 'door', hinge, pivot: [hinge === 'left' ? dx : dx + dw, fy0, D + (glass ? 20 : t)] }; // eje en la cara de afuera: al abrir no se cruza con la vecina
             const door = add('puerta', glass ? 'Puerta de vidrio' : up ? 'Puerta abatible' : 'Puerta', [dw, dh, glass ? 20 : t], [dx, fy0, D], 'front', glass ? null : { length: dh, width: dw, edges: ALL }, group);
             if (glass) { door.glass = true; hw.glassArea += (dw * dh) / 1e6; }
             if (up) {
@@ -299,22 +316,26 @@ export function buildModule(m: CabinetModule, board: Board, back: BackBoard, set
             if (dh > 2400) warn('aviso', `Puerta de ${Math.round(dh)} mm de alto: puede torcerse.`);
           }
         }
-        // cajones internos detrás de las puertas (abajo)
+        // cajones internos detrás de las puertas: cuelgan desde abajo del estante (o techo) de arriba.
+        // El frente lleva reborde: es más grande que la caja y tapa las correderas, pero queda por dentro de los laterales.
         const k = Math.max(0, Math.min(6, sec.innerDrawers ?? 0));
         if (k > 0) {
           if (k * INNER_DRAWER_SLOT > sh - 60) warn('error', `No caben ${k} cajones internos en un espacio de ${Math.round(sh)} mm.`);
           const boxW = cw - 2 * SLIDE_CLEARANCE;
+          const frontW = cw - 2 * INNER_FRONT_GAP;
           const frontZ = D - (slidingIn ? SLIDE_IN_ZONE + 5 : INNER_DRAWER_SETBACK);
+          const fh = INNER_DRAWER_SLOT - g;
           for (let q = 0; q < k; q++) {
             const gid = `${m.id}-idrawer-${i}-${j}-${q}`;
             const grp = { id: gid, type: 'drawer' as const };
-            const by = y + 15 + q * INNER_DRAWER_SLOT;
-            const fh = INNER_DRAWER_SLOT - 20;
-            add('frente_cajon', 'Frente de cajón interno', [boxW, fh, t], [x0 + SLIDE_CLEARANCE, by - 5, frontZ - t], 'front', { length: boxW, width: fh, edges: ALL }, grp);
-            addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, fh - 30, frontZ - t, frontZ - t - bt, false, 'cajón interno');
+            const fTop = y + sh - g / 2 - q * INNER_DRAWER_SLOT; // justo debajo del estante de arriba
+            const fy = fTop - fh;
+            const front = add('frente_cajon', 'Frente de cajón interno', [frontW, fh, t], [x0 + INNER_FRONT_GAP, fy, frontZ - t], 'front', { length: frontW, width: fh, edges: ALL }, grp);
+            front.noHandle = true;
+            addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, fy + 20, fh - 50, frontZ - t, frontZ - t - bt, false, 'cajón interno');
           }
         }
-        addShelves(sec.shelves ?? 0, y + k * INNER_DRAWER_SLOT);
+        addShelves(sec.shelves ?? 0, y, y + sh - k * INNER_DRAWER_SLOT);
       } else if (sec.kind === 'estantes') {
         addShelves(Math.max(0, sec.count));
       } else if (sec.kind === 'ciego') {
@@ -389,6 +410,7 @@ export function addHardware(a: HardwareCount, b: HardwareCount): HardwareCount {
   for (const [k, v] of Object.entries(b.slideLengths)) slideLengths[k] = (slideLengths[k] || 0) + v;
   return {
     hinges: a.hinges + b.hinges,
+    cornerHinges: (a.cornerHinges ?? 0) + (b.cornerHinges ?? 0),
     slidePairs: a.slidePairs + b.slidePairs,
     slideLengths,
     handles: a.handles + b.handles,
@@ -461,10 +483,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     add(role, `${name} en L (tramo largo)`, [W - bt - t, t, D - bt], [t, y, bt], 'board', { length: W - bt - t, width: D - bt, edges: E(true) });
     add(role, `${name} en L (tramo corto)`, [D - bt, t, L - t - D], [X, y, D], 'board', { length: L - t - D, width: D - bt, edges: E(true) }, true);
   }
-  // Parante en la esquina de adentro: ahí cierran las dos puertas
-  const postW = 80;
   const railH = hasFrontRail(m) && topGap > 0 ? Math.max(40, topGap) : 0;
-  add('divisor', 'Parante de esquina', [t, Hi - railH, postW], [X, y0, D - postW], 'board', { length: Hi - railH, width: postW, edges: E(true) });
   // Travesaño delantero arriba (con mesón)
   if (hasFrontRail(m) && topGap > 0) {
     const rh = railH;
@@ -493,26 +512,40 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     hw.shelfSupports += 6;
   }
 
-  // Puertas: una en la cara larga (bisagra afuera) y otra en la cara que dobla (bisagra en la punta)
+  // Puertas: dos hojas unidas en la esquina con bisagras esquineras, que abren juntas hacia un lado.
+  // Lado largo: la hoja de la cara larga va con bisagras al lateral y la otra se dobla sobre ella.
+  // Lado de la punta: al revés.
   const ft = glass ? 20 : t;
   const fy0 = yb + g / 2;
   const fy1 = H - topGap - g / 2;
   const dh = fy1 - fy0;
   const ax0 = g / 2;
-  const ax1 = X - ft - g / 2; // la puerta del tramo corto tapa la unión
+  const ax1 = X - ft - g / 2; // la hoja del tramo corto tapa la unión
   const bz0 = D;
   const bz1 = L - g / 2;
-  const doorA = add('puerta', glass ? 'Puerta de vidrio' : 'Puerta', [ax1 - ax0, dh, ft], [ax0, fy0, D], 'front', glass ? null : { length: dh, width: ax1 - ax0, edges: ALL }, false,
-    { id: `${m.id}-door-a`, type: 'door', hinge: 'left', pivot: [ax0, fy0, D] });
-  const doorB = add('puerta', glass ? 'Puerta de vidrio' : 'Puerta', [ft, dh, bz1 - bz0], [X - ft, fy0, bz0], 'front', glass ? null : { length: dh, width: bz1 - bz0, edges: ALL }, true,
-    { id: `${m.id}-door-b`, type: 'door', hinge: 'right', pivot: [X, fy0, bz1], face: 'x-' });
+  const toLong = (m.cornerOpen ?? 'largo') === 'largo';
+  const idA = `${m.id}-door-a`;
+  const idB = `${m.id}-door-b`;
+  const joint: [number, number, number] = [ax1, fy0, D + ft]; // donde se doblan las dos hojas
+  // el eje de la hoja que va al mueble queda por delante de las dos hojas dobladas: al abrir no invade el mueble vecino
+  const groupA: Part['group'] = toLong
+    ? { id: idA, type: 'door', hinge: 'left', pivot: [ax0, fy0, D + 2 * ft + g / 2] }
+    : { id: idA, type: 'fold', hinge: 'right', pivot: joint, parent: idB };
+  const groupB: Part['group'] = toLong
+    ? { id: idB, type: 'fold', hinge: 'left', pivot: joint, parent: idA, face: 'x-' }
+    : { id: idB, type: 'door', hinge: 'right', pivot: [X - 2 * ft - g / 2, fy0, bz1], face: 'x-' };
+  const doorA = add('puerta', glass ? 'Puerta de vidrio' : 'Puerta', [ax1 - ax0, dh, ft], [ax0, fy0, D], 'front', glass ? null : { length: dh, width: ax1 - ax0, edges: ALL }, false, groupA);
+  const doorB = add('puerta', glass ? 'Puerta de vidrio' : 'Puerta', [ft, dh, bz1 - bz0], [X - ft, fy0, bz0], 'front', glass ? null : { length: dh, width: bz1 - bz0, edges: ALL }, true, groupB);
+  // el tirador va solo en la hoja que queda libre
+  (toLong ? doorA : doorB).noHandle = true;
   for (const d of [doorA, doorB]) {
     const w = Math.max(d.size[0], d.size[2]);
     if (glass) { d.glass = true; hw.glassArea += (w * dh) / 1e6; }
-    hw.hinges += hingesForDoor(dh);
-    if (handles) hw.handles += 1;
     if (w < 250) warn('aviso', `Puerta de esquinero de ${Math.round(w)} mm: queda angosta, agranda el mueble.`);
   }
+  hw.hinges += hingesForDoor(dh); // la hoja que va al lateral
+  hw.cornerHinges += hingesForDoor(dh); // unión de las dos hojas
+  if (handles) hw.handles += 1;
 
   // Reflejo para la esquina izquierda
   if (m.corner!.side === 'left') {
@@ -525,7 +558,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
   }
 
   const count = (role: PartRole) => parts.filter((x) => x.role === role).length;
-  hw.screws += (count('piso') + count('techo') + count('divisor') + count('travesano_frontal')) * 8 + count('zocalo') * 4 + hw.hinges * 4 + hw.handles * 2;
+  hw.screws += (count('piso') + count('techo') + count('travesano_frontal')) * 8 + count('zocalo') * 4 + (hw.hinges + hw.cornerHinges) * 4 + hw.handles * 2;
   if (p > 0) hw.legs += 6;
   return { parts, hardware: hw, warnings };
 }

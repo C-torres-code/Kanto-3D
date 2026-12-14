@@ -3,6 +3,7 @@ import type { MaterialPlan, Placement, SheetLayout } from './types';
 
 interface Rect { x: number; y: number; w: number; h: number }
 type Heuristic = 'bssf' | 'baf' | 'bl' | 'blsf';
+type Orient = 'libre' | 'normal' | 'girada';
 interface Fit { x: number; y: number; w: number; h: number; rotated: boolean; s1: number; s2: number }
 
 class Bin {
@@ -12,7 +13,8 @@ class Bin {
     this.free = [{ x: 0, y: 0, w: W, h: H }];
   }
 
-  find(w: number, h: number, allowRotate: boolean, heur: Heuristic): Fit | null {
+  /** orient: 'libre' = se puede girar; 'normal' = solo como viene; 'girada' = solo girada */
+  find(w: number, h: number, orient: Orient, heur: Heuristic): Fit | null {
     let best: Fit | null = null as Fit | null;
     const tryFit = (fr: Rect, rw: number, rh: number, rotated: boolean) => {
       if (rw > fr.w || rh > fr.h) return;
@@ -31,8 +33,8 @@ class Bin {
       }
     };
     for (const fr of this.free) {
-      tryFit(fr, w, h, false);
-      if (allowRotate && w !== h) tryFit(fr, h, w, true);
+      if (orient !== 'girada') tryFit(fr, w, h, false);
+      if (orient === 'girada' || (orient === 'libre' && w !== h)) tryFit(fr, h, w, true);
     }
     return best;
   }
@@ -61,9 +63,10 @@ export interface OptimizerPiece {
   length: number; // a lo largo de la veta
   width: number;
   qty: number;
+  grain?: boolean; // esta pieza debe seguir la veta (si no se indica, se usa la opción de la hoja)
 }
 
-interface Item { key: string; name: string; length: number; width: number }
+interface Item { key: string; name: string; length: number; width: number; grain?: boolean }
 
 export interface OptimizerOptions {
   sheetLength: number;
@@ -71,6 +74,7 @@ export interface OptimizerOptions {
   kerf: number;
   trim: number;
   grain: boolean;
+  grainDir?: 'largo' | 'ancho'; // la veta corre a lo largo (por defecto) o a lo ancho de la hoja
 }
 
 const SORTS: ((a: Item, b: Item) => number)[] = [
@@ -90,14 +94,17 @@ function run(items: Item[], o: OptimizerOptions, heur: Heuristic) {
   for (const it of items) {
     const w = it.length + o.kerf;
     const h = it.width + o.kerf;
+    const lock = it.grain ?? o.grain;
+    // con veta, el largo de la pieza va en el sentido de la veta de la hoja
+    const orient: Orient = !lock ? 'libre' : o.grainDir === 'ancho' ? 'girada' : 'normal';
     let best: { bin: Bin; fit: Fit } | null = null as { bin: Bin; fit: Fit } | null;
     for (const bin of bins) {
-      const fit = bin.find(w, h, !o.grain, heur);
+      const fit = bin.find(w, h, orient, heur);
       if (fit && (!best || fit.s1 < best.fit.s1 || (fit.s1 === best.fit.s1 && fit.s2 < best.fit.s2))) best = { bin, fit };
     }
     if (!best) {
       const bin = new Bin(W, H);
-      const fit = bin.find(w, h, !o.grain, heur);
+      const fit = bin.find(w, h, orient, heur);
       if (!fit) { unplaced.push(it); continue; }
       bins.push(bin);
       best = { bin, fit };
@@ -109,7 +116,7 @@ function run(items: Item[], o: OptimizerOptions, heur: Heuristic) {
 
 export function optimize(pieces: OptimizerPiece[], o: OptimizerOptions, materialId = '', materialName = '', kind: 'board' | 'back' = 'board'): MaterialPlan {
   const items: Item[] = [];
-  for (const p of pieces) for (let i = 0; i < p.qty; i++) items.push({ key: p.key, name: p.name, length: p.length, width: p.width });
+  for (const p of pieces) for (let i = 0; i < p.qty; i++) items.push({ key: p.key, name: p.name, length: p.length, width: p.width, grain: p.grain });
 
   let best: ReturnType<typeof run> | null = null;
   let bestScore = Infinity;
@@ -133,7 +140,8 @@ export function optimize(pieces: OptimizerPiece[], o: OptimizerOptions, material
       y: o.trim + p.y,
       w: p.w - o.kerf,
       h: p.h - o.kerf,
-      rotated: p.rotated,
+      // "girada" respecto al sentido de la veta: una pieza con veta que corre a lo ancho no cuenta como girada
+      rotated: p.rotated !== (!!(p.item.grain ?? o.grain) && o.grainDir === 'ancho'),
     }));
     const usedArea = placements.reduce((s, p) => s + p.w * p.h, 0);
     return { materialId, index, sheetLength: o.sheetLength, sheetWidth: o.sheetWidth, placements, usedArea, utilization: usedArea / sheetArea };

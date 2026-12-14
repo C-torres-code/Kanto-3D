@@ -11,21 +11,31 @@ export function assemblySteps(m: CabinetModule, parts: Part[]): AssemblyStep[] {
   const drawers = n('frente_cajon');
   const steps: AssemblyStep[] = [];
   const top = m.kind === 'bajo' ? 'los travesaños' : 'el techo';
-  steps.push({ title: 'Arma la caja', detail: `Une los 2 laterales con el piso y ${top}. Usa 4 tornillos de 4×50 mm por unión (pre-perfora con broca de 3 mm para no reventar el canto).` });
+  if (m.corner) {
+    steps.push({ title: 'Arma el cuerpo en L', detail: 'El piso, el techo y los entrepaños van en dos piezas cada uno (tramo largo y tramo corto). Atornilla el lateral del extremo y el de la punta de la L al piso y al techo con 4 tornillos de 4×50 mm por unión, y une los dos tramos del piso y del techo con una platina o listón por debajo.' });
+  } else steps.push({ title: 'Arma la caja', detail: `Une los 2 laterales con el piso y ${top}. Usa 4 tornillos de 4×50 mm por unión (pre-perfora con broca de 3 mm para no reventar el canto).` });
   if (n('divisor') || n('estante_fijo')) steps.push({ title: 'Divisores y estantes fijos', detail: `Instala ${n('divisor') ? `${n('divisor')} divisor(es)` : ''}${n('divisor') && n('estante_fijo') ? ' y ' : ''}${n('estante_fijo') ? `${n('estante_fijo')} estante(s) fijo(s)` : ''} con 4 tornillos por lado, siguiendo el frente con medidas.` });
   steps.push(m.back === 'sin'
     ? { title: 'Escuadra', detail: 'Mide las dos diagonales de la caja: deben ser iguales. Este mueble no lleva fondo: asegura la escuadra con los travesaños o con escuadras metálicas.' }
-    : { title: 'Escuadra y fondo', detail: 'Mide las dos diagonales de la caja: deben ser iguales. Con la caja en escuadra, clava o grapa el fondo cada 15 cm.' });
+    : parts.some((p) => p.role === 'fondo' && p.material === 'board')
+      ? { title: 'Escuadra y fondo en melamina', detail: 'Mide las dos diagonales de la caja: deben ser iguales. El fondo es de la misma melamina: con la caja en escuadra, atorníllalo por detrás a los laterales, piso y techo cada 20 cm con tornillos de 4×50 mm.' }
+      : { title: 'Escuadra y fondo', detail: 'Mide las dos diagonales de la caja: deben ser iguales. Con la caja en escuadra, clava o grapa el fondo cada 15 cm.' });
   if (m.plinth > 0) steps.push({ title: 'Patas y zócalo', detail: `Instala las patas niveladoras bajo el piso y nivela. El zócalo de ${m.plinth} mm va retirado 5 cm del frente, con clips o tornillos.` });
   if (drawers) steps.push({ title: 'Cajones', detail: `Arma ${drawers} caja(s) de cajón: ancho exterior = hueco − 26 mm (13 mm por corredera). Monta las correderas a la misma altura en el mueble y en la caja, y luego atornilla el frente dejando 3 mm de luz.` });
-  if (doors.some((d) => d.group?.type !== 'lift')) {
-    const hinges = doors.filter((d) => d.group?.type !== 'lift').reduce((s, d) => s + hingesForDoor(d.size[1]), 0);
+  const fold = doors.find((d) => d.group?.type === 'fold');
+  if (fold) {
+    const nh = hingesForDoor(fold.size[1]);
+    const toLong = (m.cornerOpen ?? 'largo') === 'largo';
+    steps.push({ title: 'Puertas del esquinero', detail: `Las dos hojas van unidas en la esquina con ${nh} bisagras esquineras y abren juntas hacia ${toLong ? 'el lado largo' : 'el lado de la punta'}. Primero une las dos hojas en el banco con las bisagras esquineras (a 100 mm de los extremos), después cuelga la hoja ${toLong ? 'del lado largo' : 'de la punta'} en su lateral con ${nh} bisagras normales y regula hasta que las dos cierren parejas.` });
+  }
+  if (doors.some((d) => d.group?.type === 'door' && !fold)) {
+    const hinges = doors.filter((d) => d.group?.type === 'door').reduce((s, d) => s + hingesForDoor(d.size[1]), 0);
     steps.push({ title: 'Puertas', detail: `Perfora las cazoletas de 35 mm a 22 mm del borde y a 100 mm de los extremos de cada puerta (${hinges} bisagras en total). Cuelga las puertas y regula hasta dejar 3 mm de luz pareja.` });
   }
   const lifts = doors.filter((d) => d.group?.type === 'lift').length;
   if (lifts) steps.push({ title: 'Puertas hacia arriba', detail: `Instala los gatos hidráulicos (pistones) según la plantilla del fabricante: el soporte del cuerpo en el lateral y el de la puerta a la misma altura en los dos lados. Revisa que la puerta quede abierta sin bajarse sola (${lifts} puerta(s)).` });
   if (n('corrediza')) steps.push({ title: 'Puertas corredizas', detail: `Atornilla el riel superior y el inferior a lo largo de todo el frente, monta las ruedas en las ${n('corrediza')} hojas, cuelga primero las del riel de atrás y regula la altura hasta que corran parejas y cierren sin luz.` });
-  if (parts.some((p) => p.name === 'Frente de cajón interno')) steps.push({ title: 'Cajones internos', detail: 'Monta las correderas de los cajones internos 25 mm más adentro del borde, para que la puerta cierre por delante sin tocarlos.' });
+  if (parts.some((p) => p.name === 'Frente de cajón interno')) steps.push({ title: 'Cajones internos', detail: 'Los cajones internos van colgados desde abajo del estante de arriba hacia abajo. Monta las correderas 25 mm más adentro del borde, para que la puerta cierre por delante sin tocarlos. El frente lleva reborde: es más grande que la caja y tapa las correderas, con 3 mm de luz contra los laterales.' });
   if (parts.some((p) => p.name.includes('bandeja interna'))) steps.push({ title: 'Bandeja interna', detail: 'Arma la bandeja y monta sus correderas dentro del cajón, en la parte de arriba.' });
   if (n('tapa_ciega')) steps.push({ title: 'Tapa ciega de esquina', detail: 'Atornilla la tapa fija por dentro al lateral y al divisor; queda escondida detrás del mueble de la otra pared.' });
   if (n('relleno')) steps.push({ title: 'Relleno de esquina', detail: 'Fija el relleno al lateral del mueble con escuadras por dentro, al ras de las puertas, para que las puertas y tiradores de la esquina abran sin chocar.' });

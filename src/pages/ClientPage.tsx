@@ -20,6 +20,7 @@ export function ClientPage({ token }: { token: string }) {
   const [opt, setOpt] = useState(0);
   const [tier, setTier] = useState<Tier>('estandar');
   const [open, setOpen] = useState(false);
+  const [openIds, setOpenIds] = useState<string[]>([]);
   const [ar, setAr] = useState(false);
   const [light, setLight] = useState<LightMode>('dia');
   const [name, setName] = useState('');
@@ -113,7 +114,7 @@ export function ClientPage({ token }: { token: string }) {
 
         <section className="client-viewer">
           <Suspense fallback={<div className="pad muted">Cargando 3D…</div>}>
-            <Viewer3D modules={modules} partsByModule={parts} boards={snap.boards} backs={snap.backs} selectedId={null} onSelect={() => {}} open={open} showDims={false} room={snap.room} countertop={snap.countertop} light={light} />
+            <Viewer3D modules={modules} partsByModule={parts} boards={snap.boards} backs={snap.backs} selectedId={null} onSelect={() => {}} open={open} openIds={openIds} toggleWithoutSelect onToggleGroup={(g) => setOpenIds((ids) => (ids.includes(g) ? ids.filter((x) => x !== g) : [...ids, g]))} showDims={false} room={snap.room} countertop={snap.countertop} light={light} />
           </Suspense>
           <div className="toolbar">
             <button className={`chip ${open ? 'on' : ''}`} onClick={() => setOpen(!open)}>{open ? 'Cerrar' : 'Abrir'} puertas</button>

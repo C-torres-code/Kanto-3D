@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { COUNTERTOPS, generateCloset, generateKitchen, type HandleStyle, type KitchenOptions, type LayoutResult, type RoomShape } from '../engine';
+import { COUNTERTOPS, SAME_BOARD_BACK, generateCloset, generateKitchen, type HandleStyle, type KitchenOptions, type LayoutResult, type RoomShape } from '../engine';
 import { useStore } from '../store';
 import { NumField } from './fields';
 import { IsoPreview } from './IsoPreview';
@@ -25,10 +25,19 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
   const [countertop, setCountertop] = useState('cuarzo-blanco');
   const [c, setC] = useState({ length: 2400, height: 2400, depth: 600, doors: 'batientes' as 'batientes' | 'abierto' | 'corredizas', slidingMount: 'externa' as 'externa' | 'interna', drawers: true, handle: 'barra' as HandleStyle, boardId: boards[0].id, frontBoardId: undefined as string | undefined });
 
+  const [backId, setBackId] = useState(backs[0]?.id ?? '');
   const result = useMemo<LayoutResult>(() => {
-    const backId = backs[0]?.id ?? '';
     return type === 'cocina' ? generateKitchen({ ...k, backId }) : generateCloset({ ...c, backId });
-  }, [type, k, c, backs]);
+  }, [type, k, c, backId]);
+  const thick = (id: string) => boards.find((b) => b.id === id)?.thickness ?? 18;
+  const backSelect = (bodyId: string) => (
+    <label className="field"><span>Fondo (trasero)</span>
+      <select className="input" value={backId} onChange={(e) => setBackId(e.target.value)}>
+        {backs.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        <option value={SAME_BOARD_BACK}>Misma melamina del cuerpo ({thick(bodyId)} mm)</option>
+      </select>
+    </label>
+  );
 
   const setKk = (patch: Partial<typeof k>) => setK((x) => ({ ...x, ...patch }));
   const setCc = (patch: Partial<typeof c>) => setC((x) => ({ ...x, ...patch }));
@@ -101,6 +110,7 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
               <label className="field"><span>Mesón</span>
                 <select className="input" value={countertop} onChange={(e) => setCountertop(e.target.value)}>{COUNTERTOPS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
               </label>
+              {backSelect(k.boardId)}
             </div>
           </>
         ) : (
@@ -128,6 +138,7 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
             <div className="grid2">
               <label className="field"><span>Cuerpo</span>{colorSelect(c.boardId, (v) => setCc({ boardId: v ?? boards[0].id }))}</label>
               <label className="field"><span>Puertas y frentes</span>{colorSelect(c.frontBoardId, (v) => setCc({ frontBoardId: v }), true)}</label>
+              {backSelect(c.boardId)}
             </div>
           </>
         )}
