@@ -66,10 +66,21 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
     for (const p of b.parts) {
       if (!p.cut) continue;
       const materialId = p.material === 'back' ? back.id : p.material === 'front' ? front.id : board.id;
-      const L = r(p.cut.length);
-      const A = r(p.cut.width);
-      const e = p.cut.edges;
+      let L = r(p.cut.length);
+      let A = r(p.cut.width);
+      let e = p.cut.edges;
       const isFront = p.material === 'front';
+      // veta vertical u horizontal: el "largo" de la pieza es el sentido de la veta.
+      // En piezas paradas (puertas, laterales, frentes) se gira según cómo quiere el cliente ver la veta.
+      const grained = p.material === 'front' ? front.grain : p.material === 'board' ? board.grain : false;
+      if (grained && p.size[1] > Math.min(p.size[0], p.size[2]) + 0.5) {
+        const lengthIsVertical = Math.abs(p.cut.length - p.size[1]) < 1;
+        const wantVertical = (project.grainLook ?? 'vertical') === 'vertical';
+        if (lengthIsVertical !== wantVertical) {
+          [L, A] = [A, L];
+          e = { l1: e.a1, l2: e.a2, a1: e.l1, a2: e.l2 };
+        }
+      }
       const key = `${m.id}|${materialId}|${p.name}|${L}|${A}|${+e.l1}${+e.l2}${+e.a1}${+e.a2}${isFront ? '|f' : ''}`;
       const ex = pieceMap.get(key);
       if (ex) ex.qty += 1;

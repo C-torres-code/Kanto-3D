@@ -36,7 +36,8 @@ export function Editor({ projectId }: { projectId: string }) {
   const [mtab, setMtab] = useState<MobileTab>('vista');
   const [open, setOpen] = useState(false);
   const [openIds, setOpenIds] = useState<string[]>([]); // puertas abiertas una por una
-  const toggleGroup = (gid: string) => setOpenIds((ids) => (ids.includes(gid) ? ids.filter((x) => x !== gid) : [...ids, gid]));
+  // al abrir una corrediza se cierran las que van por su mismo riel (no pueden quedar una encima de otra)
+  const toggleGroup = (gid: string, close: string[] = []) => setOpenIds((ids) => (ids.includes(gid) ? ids.filter((x) => x !== gid) : [...ids.filter((x) => !close.includes(x)), gid]));
   const [dims, setDims] = useState(true);
   const [ar, setAr] = useState(false);
   const [light, setLight] = useState<LightMode>('dia');

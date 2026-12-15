@@ -137,6 +137,10 @@ export interface CabinetModule {
   cornerOpen?: 'largo' | 'punta';
   /** lado de las bisagras de las puertas sencillas (por defecto a la izquierda) */
   hingeSide?: 'left' | 'right';
+  /** corredizas impares: hacia dónde corre la hoja del centro */
+  slidingCenter?: 'izquierda' | 'derecha';
+  /** regleta de ajuste (suplemento lateral) de los cajones internos, en mm (por defecto 60 con corredizas, 45 con bisagra) */
+  drawerSpacer?: number;
 }
 
 export interface RoomWall {
@@ -197,6 +201,8 @@ export interface Project {
   laborValue?: number; // valor fijo de mano de obra
   /** Melaminas con veta: toda la pieza sigue la veta, o solo los frentes (se aprovecha más la hoja) */
   grainMode?: 'todo' | 'frentes';
+  /** cómo se ve la veta en el mueble: vertical (a lo alto) u horizontal (a lo ancho) */
+  grainLook?: 'vertical' | 'horizontal';
   referenceImage?: string; // foto o boceto de referencia (imagen reducida)
   clientResponse?: ClientResponse | null;
   createdAt: string;
@@ -223,7 +229,7 @@ export interface Part {
   pos: [number, number, number]; // esquina mínima (x, y, z) en coordenadas del módulo
   material: 'board' | 'front' | 'back' | 'metal';
   cut: { length: number; width: number; edges: Edges } | null; // null = no se corta (no pasa)
-  group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string };
+  group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string; track?: number };
   leg?: boolean; // pieza del tramo que dobla (esquinero en L)
   noHandle?: boolean; // frente sin tirador (hoja que va al lateral en el esquinero, cajón interno)
 }

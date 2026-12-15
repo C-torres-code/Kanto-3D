@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { assemblySteps, edgeLabel, findBoard, type Project, type ProjectResult } from '../engine';
+import { assemblySteps, edgeLabel, type Project, type ProjectResult } from '../engine';
 import { cutListText, materialName, openWhatsApp } from '../lib/whatsapp';
 import { useCatalog, useStore } from '../store';
 
@@ -10,7 +10,6 @@ export function CutList({ project, result }: { project: Project; result: Project
   const [supplier, setSupplier] = useState(() => localStorage.getItem('kanto-supplier') ?? '');
   const [copied, setCopied] = useState(false);
   const [printing, setPrinting] = useState<'etiquetas' | 'guia'>('etiquetas');
-  const update = useStore((s) => s.updateProject);
   const print = (what: 'etiquetas' | 'guia') => {
     flushSync(() => setPrinting(what));
     // se imprime solo la hoja (fuera de los paneles con scroll, para que salgan todas las páginas)
@@ -18,9 +17,6 @@ export function CutList({ project, result }: { project: Project; result: Project
     window.print();
     document.body.classList.remove('print-portal-on');
   };
-  // ¿alguna melamina del proyecto tiene veta?
-  const grainBoards = [...new Set(result.cutPieces.filter((c) => c.materialKind === 'board').map((c) => c.materialId))]
-    .map((id) => findBoard(catalog, id)).filter((b) => b.grain);
   const text = cutListText(project, result, catalog, workshop);
   const hw = result.hardware;
 
@@ -39,22 +35,6 @@ export function CutList({ project, result }: { project: Project; result: Project
           <button className="btn" onClick={async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? '¡Copiada!' : 'Copiar'}</button>
         </div>
       </div>
-
-      {grainBoards.length > 0 && (
-        <div className="card pad stack" style={{ boxShadow: 'none', gap: 6 }}>
-          <b>Sentido de la veta</b>
-          <div className="seg" style={{ alignSelf: 'flex-start' }}>
-            <button className={(project.grainMode ?? 'todo') === 'todo' ? 'on' : ''} onClick={() => update(project.id, { grainMode: 'todo' })}>Todo el mueble</button>
-            <button className={project.grainMode === 'frentes' ? 'on' : ''} onClick={() => update(project.id, { grainMode: 'frentes' })}>Solo los frentes</button>
-          </div>
-          <span className="muted small">
-            {project.grainMode === 'frentes'
-              ? 'Puertas y frentes de cajón siguen la veta; las piezas de adentro se pueden girar para aprovechar mejor la hoja.'
-              : 'Todas las piezas siguen la veta: el mueble se ve parejo, pero se aprovecha menos la hoja.'}
-            {' '}Veta de la hoja: {grainBoards.map((b) => `${b.name} (${(b.grainDir ?? 'largo') === 'largo' ? 'a lo largo' : 'a lo ancho'})`).join(', ')}.
-          </span>
-        </div>
-      )}
 
       <table className="tbl">
         <thead><tr><th>Pieza</th><th>Cant</th><th>Largo</th><th>Ancho</th><th>Canto</th></tr></thead>

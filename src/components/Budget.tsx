@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { budgetText, openWhatsApp } from '../lib/whatsapp';
 import { NumField } from './fields';
 import { ShareDialog } from './ShareDialog';
+import { GrainOptions } from './GrainOptions';
 import { STATUS_LABEL } from '../pages/Projects';
 import { useCatalog, useStore } from '../store';
 
@@ -54,6 +55,8 @@ export function Budget({ project, result }: { project: Project; result: ProjectR
           ))}
         </div>
       </div>
+
+      <GrainOptions project={project} result={result} />
 
       <div className="stack" style={{ gap: 6 }}>
         <label className="field"><span>Mano de obra de este proyecto</span>

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { SAME_BOARD_BACK, buildModule, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
+import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
 import { useCatalog, useStore } from '../store';
 import { NumField } from './fields';
 import { FrontView } from './FrontView';
@@ -168,6 +168,19 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
                 </select>
               </label>
             )}
+            {(m.sliding ?? 0) >= 3 && (m.sliding ?? 0) % 2 === 1 && (
+              <label className="field"><span>La hoja del centro corre hacia</span>
+                <select className="input" value={m.slidingCenter ?? 'derecha'} onChange={(e) => set({ slidingCenter: e.target.value as CabinetModule['slidingCenter'] })}>
+                  <option value="derecha">La derecha</option>
+                  <option value="izquierda">La izquierda</option>
+                </select>
+              </label>
+            )}
+            {m.columns.some((c) => c.sections.some((x) => (x.innerDrawers ?? 0) > 0)) && (
+              <NumField label="Regleta de ajuste de cajones internos" suffix="mm por lado (0 = sin regleta)" value={innerDrawerSpacer(m)} min={0} max={120}
+                onChange={(v) => set({ drawerSpacer: v as number })} />
+            )}
+            {m.columns.some((c) => c.sections.some((x) => (x.innerDrawers ?? 0) > 0)) && <p className="small muted" style={{ margin: 0 }}>Suplemento lateral que separa los cajones del costado para que abran sin chocar: 50 a 70 mm con corredizas, 40 a 50 mm con puertas de bisagra.</p>}
             {(m.sliding ?? 0) > 0 && <p className="small muted" style={{ margin: 0 }}>Con corredizas, las partes "Puertas" de las columnas quedan sin puerta propia (las tapan las hojas corredizas). Los cajones van como cajones internos.</p>}
           </div>
         </details>

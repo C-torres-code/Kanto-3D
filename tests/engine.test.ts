@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, SAME_BOARD_BACK, col, sec, moduleFootprint, UP_Y,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, SAME_BOARD_BACK, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -690,4 +690,51 @@ test('cajones internos de clóset: frente con reborde y cuelgan desde el estante
   // los estantes de las puertas quedan debajo de los cajones
   const shelf = parts.filter((p) => p.role === 'estante' && p.pos[1] < fixed.pos[1]);
   for (const s of shelf) assert.ok(s.pos[1] + s.size[1] < fronts[1].pos[1]);
+});
+
+test('corredizas: las de la izquierda corren a la derecha y las de la derecha a la izquierda; el centro elige', () => {
+  const two: CabinetModule = { ...tpl('bajo-2p'), kind: 'closet', width: 1800, height: 2400, depth: 600, plinth: 80, sliding: 2, columns: [col([sec('estantes', 3, 'auto')])] };
+  const leaves2 = buildModule(two, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'corrediza').sort((a, b) => a.pos[0] - b.pos[0]);
+  assert.ok(leaves2[0].group!.shift! > 0 && leaves2[1].group!.shift! < 0);
+  assert.notEqual(leaves2[0].group!.track, leaves2[1].group!.track, 'van por rieles distintos');
+  // tirador en el borde contrario hacia donde corre
+  assert.ok(handlePrim(leaves2[0], false).pos[0] < leaves2[0].pos[0] + leaves2[0].size[0] / 2);
+  assert.ok(handlePrim(leaves2[1], false).pos[0] > leaves2[1].pos[0] + leaves2[1].size[0] / 2);
+  for (const center of ['izquierda', 'derecha'] as const) {
+    const three = { ...two, width: 2700, sliding: 3, slidingCenter: center };
+    const l3 = buildModule(three, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'corrediza').sort((a, b) => a.pos[0] - b.pos[0]);
+    assert.ok(l3[0].group!.shift! > 0 && l3[2].group!.shift! < 0);
+    assert.equal(l3[1].group!.shift! > 0, center === 'derecha');
+  }
+});
+
+test('cajones internos con corredizas: regleta de ajuste de 60 mm a cada lado', () => {
+  const r = generateCloset({ length: 2400, height: 2400, depth: 600, doors: 'corredizas', slidingMount: 'externa', drawers: true, handle: 'barra', boardId: board.id, backId: back.id } as any);
+  const m = r.modules[0];
+  const { parts, warnings } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  assert.ok(!warnings.some((w) => w.level === 'error'), warnings.map((w) => w.message).join(' | '));
+  const sup = parts.filter((p) => p.name.startsWith('Suplemento lateral'));
+  const reg = parts.filter((p) => p.name.startsWith('Regleta de ajuste'));
+  assert.ok(sup.length >= 2 && reg.length === sup.length, 'suplemento y regleta a cada lado');
+  for (const f of parts.filter((p) => p.name === 'Frente de cajón interno')) {
+    const left = sup.filter((s) => s.pos[0] + s.size[0] <= f.pos[0] + 0.5).sort((a, b) => b.pos[0] - a.pos[0])[0];
+    const right = sup.filter((s) => s.pos[0] >= f.pos[0] + f.size[0] - 0.5).sort((a, b) => a.pos[0] - b.pos[0])[0];
+    assert.ok(left && right, 'el cajón queda entre las regletas');
+    const lat = parts.filter((p) => p.role === 'lateral' || p.role === 'divisor' && p.name === 'Divisor');
+    const wall = lat.filter((l) => l.pos[0] + l.size[0] <= left.pos[0]).sort((a, b) => b.pos[0] - a.pos[0])[0];
+    assert.equal(Math.round(left.pos[0] + left.size[0] - (wall.pos[0] + wall.size[0])), 60, 'regleta de 60 mm');
+  }
+  assert.equal(innerDrawerSpacer({ ...m, sliding: undefined, kind: 'closet' }), 45);
+  assert.equal(innerDrawerSpacer({ ...m, drawerSpacer: 0 }), 0);
+});
+
+test('veta vertical u horizontal: cambia el sentido de las medidas de corte', () => {
+  const wood = { ...DEFAULT_BOARDS.find((b) => b.grain)!, id: 'wood-y' };
+  const cat2: Catalog = { ...catalog, boards: [...catalog.boards, wood] };
+  const m = { ...tpl('bajo-2p'), boardId: wood.id, frontBoardId: wood.id };
+  const door = (look: 'vertical' | 'horizontal') => computeProject({ ...newProject('k'), modules: [m], grainLook: look }, cat2).cutPieces.find((c) => c.name === 'Puerta')!;
+  const v = door('vertical'), h = door('horizontal');
+  assert.equal(v.length, h.width);
+  assert.equal(v.width, h.length);
+  assert.ok(v.length > v.width, 'puerta alta: con veta vertical el largo es la altura');
 });

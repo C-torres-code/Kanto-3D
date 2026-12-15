@@ -19,7 +19,7 @@ export interface ViewerProps {
   /** puertas y cajones abiertos uno por uno (id del grupo) */
   openIds?: string[];
   /** tocar una puerta o cajón la abre o la cierra (en el editor, solo con el mueble seleccionado) */
-  onToggleGroup?: (groupId: string) => void;
+  onToggleGroup?: (groupId: string, closeIds?: string[]) => void;
   toggleWithoutSelect?: boolean;
   showDims: boolean;
   room?: Room;
@@ -192,7 +192,7 @@ function materialFor(b: Board | BackBoard, isBack: boolean): Mat {
 
 interface ModuleMeshProps {
   m: CabinetModule; parts: Part[]; board: Board; front: Board; back: BackBoard; selected: boolean; open: boolean; showDims: boolean;
-  openIds?: string[]; onToggleGroup?: (groupId: string) => void; toggleWithoutSelect: boolean;
+  openIds?: string[]; onToggleGroup?: (groupId: string, closeIds?: string[]) => void; toggleWithoutSelect: boolean;
   onSelect: (id: string) => void; countertop: ReturnType<typeof findCountertop>; ledIntensity: number; xray: boolean; explode: boolean;
 }
 
@@ -214,6 +214,18 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
     return { fixed, moving: all.filter((ps) => !ps[0].group!.parent), children };
   }, [parts]);
   const canToggle = !!onToggleGroup && (selected || toggleWithoutSelect);
+  // corredizas: al abrir todas, las hojas que van por el mismo riel corren solo hasta encontrarse
+  const slide = useMemo(() => {
+    const leaves = groups.moving.filter((ps) => ps[0].group!.type === 'slide').map((ps) => ({ id: ps[0].group!.id, p: ps[0], s: ps[0].group!.shift ?? 0, tr: ps[0].group!.track ?? 0 }));
+    const factor = new Map<string, number>();
+    for (const a of leaves) for (const b of leaves) {
+      if (a.id >= b.id || a.tr !== b.tr) continue;
+      const a0 = a.p.pos[0] + a.s, a1 = a0 + a.p.size[0], b0 = b.p.pos[0] + b.s, b1 = b0 + b.p.size[0];
+      if (a0 < b1 - 40 && b0 < a1 - 40) { factor.set(a.id, 0.45); factor.set(b.id, 0.45); }
+    }
+    const sameTrack = (id: string) => { const me = leaves.find((l) => l.id === id); return me ? leaves.filter((l) => l.id !== id && l.tr === me.tr).map((l) => l.id) : []; };
+    return { factor, sameTrack };
+  }, [groups]);
   const decor = useMemo(() => moduleDecor(m, countertop), [m, countertop]);
   const hardware = useMemo(() => {
     const fixed: Prim[] = [];
@@ -241,9 +253,9 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
         </group>
       ))}
       {groups.moving.map((ps) => (
-        <MovingGroup key={ps[0].group!.id} parts={ps} mats={mats} open={open || !!openIds?.includes(ps[0].group!.id)} selected={selected} depth={m.depth} xray={xray} handles={m.handle !== 'sin'} upper={m.kind === 'alto'} explodeOffset={off(ps[0])} hardware={hardware.byGroup.get(ps[0].group!.id) ?? []}
+        <MovingGroup key={ps[0].group!.id} parts={ps} mats={mats} open={open || !!openIds?.includes(ps[0].group!.id)} slideFactor={open && !openIds?.includes(ps[0].group!.id) ? slide.factor.get(ps[0].group!.id) ?? 1 : 1} selected={selected} depth={m.depth} xray={xray} handles={m.handle !== 'sin'} upper={m.kind === 'alto'} explodeOffset={off(ps[0])} hardware={hardware.byGroup.get(ps[0].group!.id) ?? []}
           kids={(groups.children.get(ps[0].group!.id) ?? []).map((c) => ({ parts: c, hardware: hardware.byGroup.get(c[0].group!.id) ?? [] }))}
-          onToggle={canToggle ? () => onToggleGroup!(ps[0].group!.id) : undefined} />
+          onToggle={canToggle ? () => onToggleGroup!(ps[0].group!.id, slide.sameTrack(ps[0].group!.id)) : undefined} />
       ))}
       {!explode && decor.map((d, i) => <PrimMesh key={i} prim={d} ledIntensity={ledIntensity} xray={xray} />)}
       {!explode && hardware.fixed.map((d, i) => <PrimMesh key={`hw${i}`} prim={d} xray={xray} />)}
@@ -324,9 +336,9 @@ function PrimMesh({ prim, offset = [0, 0, 0], ledIntensity = 0, xray = false }: 
   );
 }
 
-function MovingGroup({ parts, mats, open, selected, depth, xray, handles, upper, explodeOffset, hardware, kids = [], onToggle, base }: {
+function MovingGroup({ parts, mats, open, slideFactor = 1, selected, depth, xray, handles, upper, explodeOffset, hardware, kids = [], onToggle, base }: {
   parts: Part[]; mats: Record<Part['material'], Mat>; open: boolean; selected: boolean; depth: number; xray: boolean; handles: boolean; upper: boolean; explodeOffset: [number, number, number]; hardware: Prim[];
-  kids?: { parts: Part[]; hardware: Prim[] }[]; onToggle?: () => void; base?: [number, number, number];
+  kids?: { parts: Part[]; hardware: Prim[] }[]; onToggle?: () => void; base?: [number, number, number]; slideFactor?: number;
 }) {
   const ref = useRef<THREE.Group>(null);
   const g = parts[0].group!;
@@ -344,7 +356,7 @@ function MovingGroup({ parts, mats, open, selected, depth, xray, handles, upper,
     } else if (g.type === 'lift') {
       ref.current.rotation.x = -((Math.PI / 180) * 95 * k); // abre hacia arriba
     } else if (g.type === 'slide') {
-      ref.current.position.x = (g.shift ?? 0) * k; // la hoja corre sobre la otra
+      ref.current.position.x = (g.shift ?? 0) * slideFactor * k; // la hoja corre sobre la otra
     } else {
       ref.current.position.z = depth * 0.6 * k;
     }

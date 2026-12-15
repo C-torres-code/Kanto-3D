@@ -125,9 +125,9 @@ export function handlePrim(p: Part, upper = false): Prim {
     // va en la punta libre de la hoja (lejos de la esquina, donde se une con la otra)
     return { name: 'Tirador', size: [12, len, 12], pos: [hx, y, p.pos[2] + sz - 46], color, metal: true };
   }
-  // corrediza: tirador en el borde que queda a la vista; batiente: en el lado contrario a la bisagra
+  // corrediza: tirador en el borde contrario hacia donde corre (queda a la vista al abrir); batiente: en el lado contrario a la bisagra
   // hoja que se dobla (esquinero): el tirador va en el borde libre, lejos de la unión
-  const atRight = p.role === 'corrediza' ? p.pos[0] > 1 : p.group?.type === 'fold' && p.group.pivot ? p.group.pivot[0] < p.pos[0] + sx / 2 : p.group?.hinge === 'left';
+  const atRight = p.role === 'corrediza' ? (p.group?.shift ?? 0) < 0 : p.group?.type === 'fold' && p.group.pivot ? p.group.pivot[0] < p.pos[0] + sx / 2 : p.group?.hinge === 'left';
   const x = atRight ? p.pos[0] + sx - 46 : p.pos[0] + 34;
   const y = upper ? p.pos[1] + 40 : p.pos[1] + sy / 2 - len / 2;
   return { name: 'Tirador', size: [12, len, 12], pos: [x, y, z], color, metal: true };

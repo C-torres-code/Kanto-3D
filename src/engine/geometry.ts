@@ -321,18 +321,38 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
         const k = Math.max(0, Math.min(6, sec.innerDrawers ?? 0));
         if (k > 0) {
           if (k * INNER_DRAWER_SLOT > sh - 60) warn('error', `No caben ${k} cajones internos en un espacio de ${Math.round(sh)} mm.`);
-          const boxW = cw - 2 * SLIDE_CLEARANCE;
-          const frontW = cw - 2 * INNER_FRONT_GAP;
           const frontZ = D - (slidingIn ? SLIDE_IN_ZONE + 5 : INNER_DRAWER_SETBACK);
           const fh = INNER_DRAWER_SLOT - g;
+          // Regleta de ajuste (suplemento lateral): separa los cajones del costado para que abran sin chocar
+          // con la hoja corrediza estacionada o con la bisagra. Visto de frente ocupa `reg` mm a cada lado.
+          const reg = innerDrawerSpacer(m);
+          const zoneH = Math.min(sh, k * INNER_DRAWER_SLOT);
+          const zy = y + sh - zoneH;
+          if (reg > 0) {
+            const supD = frontZ - t - zIn;
+            const strip = reg - t;
+            for (const side of [0, 1] as const) {
+              const xs = side === 0 ? x0 + reg - t : x0 + cw - reg; // suplemento: tablero paralelo al costado, donde van las correderas
+              add('divisor', 'Suplemento lateral (cajones internos)', [t, zoneH, supD], [xs, zy, zIn], 'board', { length: zoneH, width: supD, edges: E(true) });
+              if (strip >= 10) {
+                const xr = side === 0 ? x0 : x0 + cw - strip; // regleta: tira al frente que tapa el espacio contra el costado
+                add('divisor', 'Regleta de ajuste (cajones internos)', [strip, zoneH, t], [xr, zy, frontZ - t], 'board', { length: zoneH, width: strip, edges: E(true) });
+              }
+            }
+            hw.screws += 12;
+          }
+          const iw = cw - 2 * reg;
+          if (iw < 250) warn('error', `Con regletas de ${reg} mm el cajón interno queda de ${Math.round(iw)} mm: muy angosto.`);
+          const boxW = iw - 2 * SLIDE_CLEARANCE;
+          const frontW = iw - 2 * INNER_FRONT_GAP;
           for (let q = 0; q < k; q++) {
             const gid = `${m.id}-idrawer-${i}-${j}-${q}`;
             const grp = { id: gid, type: 'drawer' as const };
             const fTop = y + sh - g / 2 - q * INNER_DRAWER_SLOT; // justo debajo del estante de arriba
             const fy = fTop - fh;
-            const front = add('frente_cajon', 'Frente de cajón interno', [frontW, fh, t], [x0 + INNER_FRONT_GAP, fy, frontZ - t], 'front', { length: frontW, width: fh, edges: ALL }, grp);
+            const front = add('frente_cajon', 'Frente de cajón interno', [frontW, fh, t], [x0 + reg + INNER_FRONT_GAP, fy, frontZ - t], 'front', { length: frontW, width: fh, edges: ALL }, grp);
             front.noHandle = true;
-            addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, fy + 20, fh - 50, frontZ - t, frontZ - t - bt, false, 'cajón interno');
+            addDrawerBox(grp, x0 + reg + SLIDE_CLEARANCE, boxW, fy + 20, fh - 50, frontZ - t, frontZ - t - bt, false, 'cajón interno');
           }
         }
         addShelves(sec.shelves ?? 0, y, y + sh - k * INNER_DRAWER_SLOT);
@@ -380,11 +400,15 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     const ph = slidingIn ? Hi - 40 : Hc - topGap - 40; // descuento de rieles
     const py = slidingIn ? y0 + 10 : yb + 20;
     const pw = (spanW + (sliding - 1) * SLIDING_OVERLAP) / sliding;
+    const step = pw - SLIDING_OVERLAP;
     for (let k = 0; k < sliding; k++) {
       const track = k % 2; // hojas alternadas en dos rieles (la 1 va adelante)
       const z = slidingIn ? D - 6 - t - (1 - track) * (t + 6) : D + 6 + track * (t + 6);
-      const shift = track === 1 ? -(pw - SLIDING_OVERLAP) : 0;
-      add('corrediza', 'Puerta corrediza', [pw, ph, t], [spanX0 + k * (pw - SLIDING_OVERLAP), py, z], 'front', { length: ph, width: pw, edges: ALL }, { id: `${m.id}-slide-${k}`, type: 'slide', shift });
+      // las hojas de la izquierda corren hacia la derecha y las de la derecha hacia la izquierda;
+      // la del centro (si son impares) hacia el lado elegido
+      const center = sliding % 2 === 1 && k === (sliding - 1) / 2;
+      const toRight = center ? (m.slidingCenter ?? 'derecha') === 'derecha' : k < sliding / 2;
+      add('corrediza', 'Puerta corrediza', [pw, ph, t], [spanX0 + k * step, py, z], 'front', { length: ph, width: pw, edges: ALL }, { id: `${m.id}-slide-${k}`, type: 'slide', shift: toRight ? step : -step, track });
     }
     hw.slidingDoors += sliding;
     hw.slidingRail += (2 * spanW) / 1000;
@@ -561,4 +585,12 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
   hw.screws += (count('piso') + count('techo') + count('travesano_frontal')) * 8 + count('zocalo') * 4 + (hw.hinges + hw.cornerHinges) * 4 + hw.handles * 2;
   if (p > 0) hw.legs += 6;
   return { parts, hardware: hw, warnings };
+}
+
+/** Ancho de la regleta de ajuste (suplemento lateral) de los cajones internos, visto de frente.
+ *  Recomendado: 50 a 70 mm con corredizas, 40 a 50 mm con puertas de bisagra. 0 = sin regleta. */
+export function innerDrawerSpacer(m: CabinetModule): number {
+  if (typeof m.drawerSpacer === 'number') return Math.max(0, m.drawerSpacer);
+  if ((m.sliding ?? 0) > 0) return 60;
+  return m.kind === 'closet' ? 45 : 0;
 }
