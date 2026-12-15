@@ -739,23 +739,25 @@ test('veta vertical u horizontal: cambia el sentido de las medidas de corte', ()
   assert.ok(v.length > v.width, 'puerta alta: con veta vertical el largo es la altura');
 });
 
-test('suplemento lateral y regleta alineados, del piso de la sección al estante de arriba', () => {
+test('suplemento lateral justo detrás de la regleta, del alto de los cajones y colgado del estante', () => {
   const r = generateCloset({ length: 1600, height: 2400, depth: 600, doors: 'corredizas', slidingMount: 'externa', drawers: true, handle: 'barra', boardId: board.id, backId: back.id } as any);
   const { parts } = buildModule(r.modules[0], board, back, DEFAULT_SETTINGS);
   const sup = parts.filter((p) => p.name.startsWith('Suplemento lateral'));
   const reg = parts.filter((p) => p.name.startsWith('Regleta de ajuste'));
   const fronts = parts.filter((p) => p.name === 'Frente de cajón interno');
-  const below = Math.min(...fronts.map((f) => f.pos[1]));
-  for (const s of [...sup, ...reg]) {
-    // apoyado sobre una pieza horizontal (piso o estante) y llega hasta el estante de arriba
-    const rests = parts.some((p) => ['piso', 'estante_fijo'].includes(p.role) && Math.abs(p.pos[1] + p.size[1] - s.pos[1]) < 0.5);
-    const reaches = parts.some((p) => ['techo', 'estante_fijo'].includes(p.role) && Math.abs(p.pos[1] - (s.pos[1] + s.size[1])) < 0.5);
-    assert.ok(rests && reaches, `${s.name} no queda en el aire`);
-    assert.ok(s.pos[1] <= below);
-  }
+  const top = Math.max(...fronts.map((f) => f.pos[1] + f.size[1]));
+  const bottom = Math.min(...fronts.map((f) => f.pos[1]));
+  assert.equal(sup.length, reg.length);
   for (const s of sup) {
-    const r2 = reg.find((x) => Math.abs(x.pos[1] - s.pos[1]) < 0.5 && Math.abs(x.size[1] - s.size[1]) < 0.5 && (Math.abs(x.pos[0] + x.size[0] - s.pos[0]) < 0.5 || Math.abs(s.pos[0] + s.size[0] - x.pos[0]) < 0.5));
-    assert.ok(r2, 'la regleta va pegada y alineada con el suplemento');
+    // del alto de los cajones y llega al estante de arriba
+    assert.ok(s.pos[1] <= bottom + 0.5 && s.pos[1] >= bottom - 20, 'empieza a la altura del último cajón');
+    assert.ok(parts.some((p) => ['techo', 'estante_fijo'].includes(p.role) && Math.abs(p.pos[1] - (s.pos[1] + s.size[1])) < 0.5), 'atornillado al estante de arriba');
+    assert.ok(s.pos[1] + s.size[1] >= top);
+    // justo detrás de una regleta: dentro de su ancho y tocando su cara de atrás
+    const r2 = reg.find((x) => s.pos[0] >= x.pos[0] - 0.5 && s.pos[0] + s.size[0] <= x.pos[0] + x.size[0] + 0.5 && Math.abs(s.pos[2] + s.size[2] - x.pos[2]) < 0.5 && Math.abs(x.pos[1] - s.pos[1]) < 0.5);
+    assert.ok(r2, 'el suplemento queda detrás de la regleta');
+    // alineado con el borde de adentro de la regleta (ahí van las correderas)
+    assert.ok(Math.abs(s.pos[0] - r2!.pos[0]) < 0.5 || Math.abs(s.pos[0] + s.size[0] - (r2!.pos[0] + r2!.size[0])) < 0.5);
   }
   // con veta horizontal las hojas corredizas (más altas que el ancho de la hoja) no caben: esa opción no es válida
   const wood = { ...DEFAULT_BOARDS.find((b) => b.grain)!, id: 'wood-z' };

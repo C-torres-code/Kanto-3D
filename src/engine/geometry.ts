@@ -326,21 +326,22 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
           // Regleta de ajuste (suplemento lateral): separa los cajones del costado para que abran sin chocar
           // con la hoja corrediza estacionada o con la bisagra. Visto de frente ocupa `reg` mm a cada lado.
           const reg = innerDrawerSpacer(m);
-          // el suplemento y la regleta van alineados y de piso a estante: quedan apoyados abajo y atornillados arriba
-          const zoneH = sh;
-          const zy = y;
+          // regleta y suplemento del alto de los cajones, colgados del estante de arriba.
+          // La regleta va al frente (tapa el espacio contra el costado) y el suplemento justo detrás de ella,
+          // alineado con su borde de adentro: se atornilla a la regleta y al estante de arriba, y ahí van las correderas.
+          const zoneH = Math.min(sh, k * INNER_DRAWER_SLOT);
+          const zy = y + sh - zoneH;
           if (reg > 0) {
             const supD = frontZ - t - zIn;
-            const strip = reg - t;
             for (const side of [0, 1] as const) {
-              const xs = side === 0 ? x0 + reg - t : x0 + cw - reg; // suplemento: tablero paralelo al costado, donde van las correderas
-              add('divisor', 'Suplemento lateral (cajones internos)', [t, zoneH, supD], [xs, zy, zIn], 'board', { length: zoneH, width: supD, edges: E(true) });
-              if (strip >= 10) {
-                const xr = side === 0 ? x0 : x0 + cw - strip; // regleta: tira al frente que tapa el espacio contra el costado
-                add('divisor', 'Regleta de ajuste (cajones internos)', [strip, zoneH, t], [xr, zy, frontZ - t], 'board', { length: zoneH, width: strip, edges: E(true) });
+              const xr = side === 0 ? x0 : x0 + cw - reg;
+              add('divisor', 'Regleta de ajuste (cajones internos)', [reg, zoneH, t], [xr, zy, frontZ - t], 'board', { length: zoneH, width: reg, edges: E(true) });
+              if (reg >= t) {
+                const xs = side === 0 ? x0 + reg - t : x0 + cw - reg; // detrás de la regleta, en su borde de adentro
+                add('divisor', 'Suplemento lateral (cajones internos)', [t, zoneH, supD], [xs, zy, zIn], 'board', { length: zoneH, width: supD, edges: E(true) });
               }
             }
-            hw.screws += 12;
+            hw.screws += 16;
           }
           const iw = cw - 2 * reg;
           if (iw < 250) warn('error', `Con regletas de ${reg} mm el cajón interno queda de ${Math.round(iw)} mm: muy angosto.`);
