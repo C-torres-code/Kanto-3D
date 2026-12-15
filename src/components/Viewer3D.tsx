@@ -214,16 +214,15 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
     return { fixed, moving: all.filter((ps) => !ps[0].group!.parent), children };
   }, [parts]);
   const canToggle = !!onToggleGroup && (selected || toggleWithoutSelect);
-  // corredizas: al abrir todas, las hojas que van por el mismo riel corren solo hasta encontrarse
+  // corredizas: al abrir todas, las hojas corren hasta la mitad (quedan a la vista los dos lados);
+  // la del centro (si son impares) corre completa detrás de una de los lados.
+  // Al abrir una sola, las demás hojas del mueble se cierran (con corredizas se abre un lado a la vez).
+  // Con "abrir todas", los cajones internos detrás de corredizas quedan cerrados (chocarían con las hojas); se abren tocándolos.
   const slide = useMemo(() => {
-    const leaves = groups.moving.filter((ps) => ps[0].group!.type === 'slide').map((ps) => ({ id: ps[0].group!.id, p: ps[0], s: ps[0].group!.shift ?? 0, tr: ps[0].group!.track ?? 0 }));
+    const leaves = groups.moving.filter((ps) => ps[0].group!.type === 'slide').map((ps) => ps[0]).sort((a, b) => a.pos[0] - b.pos[0]);
     const factor = new Map<string, number>();
-    for (const a of leaves) for (const b of leaves) {
-      if (a.id >= b.id || a.tr !== b.tr) continue;
-      const a0 = a.p.pos[0] + a.s, a1 = a0 + a.p.size[0], b0 = b.p.pos[0] + b.s, b1 = b0 + b.p.size[0];
-      if (a0 < b1 - 40 && b0 < a1 - 40) { factor.set(a.id, 0.45); factor.set(b.id, 0.45); }
-    }
-    const sameTrack = (id: string) => { const me = leaves.find((l) => l.id === id); return me ? leaves.filter((l) => l.id !== id && l.tr === me.tr).map((l) => l.id) : []; };
+    leaves.forEach((p, k) => factor.set(p.group!.id, leaves.length % 2 === 1 && k === (leaves.length - 1) / 2 ? 1 : 0.45));
+    const sameTrack = (id: string) => (leaves.some((l) => l.group!.id === id) ? leaves.filter((l) => l.group!.id !== id).map((l) => l.group!.id) : []);
     return { factor, sameTrack };
   }, [groups]);
   const decor = useMemo(() => moduleDecor(m, countertop), [m, countertop]);
@@ -253,7 +252,7 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
         </group>
       ))}
       {groups.moving.map((ps) => (
-        <MovingGroup key={ps[0].group!.id} parts={ps} mats={mats} open={open || !!openIds?.includes(ps[0].group!.id)} slideFactor={open && !openIds?.includes(ps[0].group!.id) ? slide.factor.get(ps[0].group!.id) ?? 1 : 1} selected={selected} depth={m.depth} xray={xray} handles={m.handle !== 'sin'} upper={m.kind === 'alto'} explodeOffset={off(ps[0])} hardware={hardware.byGroup.get(ps[0].group!.id) ?? []}
+        <MovingGroup key={ps[0].group!.id} parts={ps} mats={mats} open={(open && !(slide.factor.size > 0 && ps[0].group!.id.includes('-idrawer-'))) || !!openIds?.includes(ps[0].group!.id)} slideFactor={open && !openIds?.includes(ps[0].group!.id) ? slide.factor.get(ps[0].group!.id) ?? 1 : 1} selected={selected} depth={m.depth} xray={xray} handles={m.handle !== 'sin'} upper={m.kind === 'alto'} explodeOffset={off(ps[0])} hardware={hardware.byGroup.get(ps[0].group!.id) ?? []}
           kids={(groups.children.get(ps[0].group!.id) ?? []).map((c) => ({ parts: c, hardware: hardware.byGroup.get(c[0].group!.id) ?? [] }))}
           onToggle={canToggle ? () => onToggleGroup!(ps[0].group!.id, slide.sameTrack(ps[0].group!.id)) : undefined} />
       ))}

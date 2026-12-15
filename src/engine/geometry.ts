@@ -326,8 +326,9 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
           // Regleta de ajuste (suplemento lateral): separa los cajones del costado para que abran sin chocar
           // con la hoja corrediza estacionada o con la bisagra. Visto de frente ocupa `reg` mm a cada lado.
           const reg = innerDrawerSpacer(m);
-          const zoneH = Math.min(sh, k * INNER_DRAWER_SLOT);
-          const zy = y + sh - zoneH;
+          // el suplemento y la regleta van alineados y de piso a estante: quedan apoyados abajo y atornillados arriba
+          const zoneH = sh;
+          const zy = y;
           if (reg > 0) {
             const supD = frontZ - t - zIn;
             const strip = reg - t;

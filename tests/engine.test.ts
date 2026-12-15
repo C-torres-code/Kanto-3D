@@ -738,3 +738,31 @@ test('veta vertical u horizontal: cambia el sentido de las medidas de corte', ()
   assert.equal(v.width, h.length);
   assert.ok(v.length > v.width, 'puerta alta: con veta vertical el largo es la altura');
 });
+
+test('suplemento lateral y regleta alineados, del piso de la sección al estante de arriba', () => {
+  const r = generateCloset({ length: 1600, height: 2400, depth: 600, doors: 'corredizas', slidingMount: 'externa', drawers: true, handle: 'barra', boardId: board.id, backId: back.id } as any);
+  const { parts } = buildModule(r.modules[0], board, back, DEFAULT_SETTINGS);
+  const sup = parts.filter((p) => p.name.startsWith('Suplemento lateral'));
+  const reg = parts.filter((p) => p.name.startsWith('Regleta de ajuste'));
+  const fronts = parts.filter((p) => p.name === 'Frente de cajón interno');
+  const below = Math.min(...fronts.map((f) => f.pos[1]));
+  for (const s of [...sup, ...reg]) {
+    // apoyado sobre una pieza horizontal (piso o estante) y llega hasta el estante de arriba
+    const rests = parts.some((p) => ['piso', 'estante_fijo'].includes(p.role) && Math.abs(p.pos[1] + p.size[1] - s.pos[1]) < 0.5);
+    const reaches = parts.some((p) => ['techo', 'estante_fijo'].includes(p.role) && Math.abs(p.pos[1] - (s.pos[1] + s.size[1])) < 0.5);
+    assert.ok(rests && reaches, `${s.name} no queda en el aire`);
+    assert.ok(s.pos[1] <= below);
+  }
+  for (const s of sup) {
+    const r2 = reg.find((x) => Math.abs(x.pos[1] - s.pos[1]) < 0.5 && Math.abs(x.size[1] - s.size[1]) < 0.5 && (Math.abs(x.pos[0] + x.size[0] - s.pos[0]) < 0.5 || Math.abs(s.pos[0] + s.size[0] - x.pos[0]) < 0.5));
+    assert.ok(r2, 'la regleta va pegada y alineada con el suplemento');
+  }
+  // con veta horizontal las hojas corredizas (más altas que el ancho de la hoja) no caben: esa opción no es válida
+  const wood = { ...DEFAULT_BOARDS.find((b) => b.grain)!, id: 'wood-z' };
+  const cat2: Catalog = { ...catalog, boards: [...catalog.boards, wood] };
+  const mods = r.modules.map((m) => ({ ...m, frontBoardId: wood.id }));
+  const h = computeProject({ ...newProject('k'), modules: mods, grainLook: 'horizontal' }, cat2);
+  assert.ok(h.plans.some((p) => p.unplaced.length > 0));
+  const v = computeProject({ ...newProject('k'), modules: mods, grainLook: 'vertical' }, cat2);
+  assert.ok(v.plans.every((p) => p.unplaced.length === 0));
+});
