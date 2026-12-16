@@ -9,8 +9,8 @@ export function CutList({ project, result }: { project: Project; result: Project
   const workshop = useStore((s) => s.workshop);
   const [supplier, setSupplier] = useState(() => localStorage.getItem('kanto-supplier') ?? '');
   const [copied, setCopied] = useState(false);
-  const [printing, setPrinting] = useState<'etiquetas' | 'guia'>('etiquetas');
-  const print = (what: 'etiquetas' | 'guia') => {
+  const [printing, setPrinting] = useState<'etiquetas' | 'guia' | 'proveedor'>('etiquetas');
+  const print = (what: 'etiquetas' | 'guia' | 'proveedor') => {
     flushSync(() => setPrinting(what));
     // se imprime solo la hoja (fuera de los paneles con scroll, para que salgan todas las páginas)
     document.body.classList.add('print-portal-on');
@@ -34,6 +34,7 @@ export function CutList({ project, result }: { project: Project; result: Project
           <button className="btn whatsapp grow" disabled={!supplier} onClick={() => openWhatsApp(supplier, text)}>Enviar por WhatsApp</button>
           <button className="btn" onClick={async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? '¡Copiada!' : 'Copiar'}</button>
         </div>
+        <button className="btn" onClick={() => print('proveedor')}>🖨 Imprimir lista de cortes para el proveedor</button>
       </div>
 
       <table className="tbl">
@@ -83,7 +84,77 @@ export function CutList({ project, result }: { project: Project; result: Project
         </details>
       ))}
 
-      {createPortal(printing === 'etiquetas' ? <Labels project={project} result={result} /> : <GuidePrint project={project} result={result} />, document.body)}
+      {createPortal(printing === 'etiquetas' ? <Labels project={project} result={result} /> : printing === 'proveedor' ? <SupplierPrint project={project} result={result} /> : <GuidePrint project={project} result={result} />, document.body)}
+    </div>
+  );
+}
+
+/** Lista de cortes para el proveedor: una tabla por material con medidas, cantos y veta */
+function SupplierPrint({ project, result }: { project: Project; result: ProjectResult }) {
+  const catalog = useCatalog();
+  const workshop = useStore((s) => s.workshop);
+  const s = catalog.settings;
+  const byMat = new Map<string, typeof result.cutPieces>();
+  for (const cp of result.cutPieces) byMat.set(cp.materialId, [...(byMat.get(cp.materialId) ?? []), cp]);
+  const mark = (on: boolean) => (on ? '■' : '');
+  let n = 0;
+  return (
+    <div className="print-only print-portal doc supplier-print">
+      <div className="doc-h">
+        <div>
+          <h1 style={{ margin: 0 }}>Pedido de corte</h1>
+          <div>{project.name}{project.client?.name ? ` · ${project.client.name}` : ''}</div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <b>{workshop.name || 'Kanto 3D'}</b>
+          {workshop.phone && <div>Tel. {workshop.phone}</div>}
+          {workshop.city && <div>{workshop.city}</div>}
+          <div>{new Date().toLocaleDateString('es-CO')}</div>
+        </div>
+      </div>
+      <p style={{ fontSize: 12, margin: '6px 0 10px' }}>
+        Medidas en milímetros, ya descontado el canto. Largo = sentido de la veta. Disco de {s.kerf} mm.
+        Canto: ■ en el lado que lleva (L1 y L2 = lados largos, A1 y A2 = lados anchos).
+      </p>
+      {[...byMat.entries()].map(([matId, pieces]) => {
+        const board = catalog.boards.find((b) => b.id === matId);
+        const plan = result.plans.find((p) => p.materialId === matId);
+        const isBack = pieces[0]?.materialKind === 'back';
+        const grain = !!board?.grain;
+        const locked = (front?: boolean) => grain && ((project.grainMode ?? 'todo') === 'todo' || !!front);
+        const total = pieces.reduce((t, p) => t + p.qty, 0);
+        return (
+          <section key={matId} className="sup-mat">
+            <h2>{materialName(catalog, matId)}</h2>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>
+              {plan ? `${plan.sheets.length} hoja(s)` : ''}{board ? ` de ${board.sheetLength} × ${board.sheetWidth} mm` : ''}
+              {grain ? ` · con veta ${(board!.grainDir ?? 'largo') === 'largo' ? 'a lo largo' : 'a lo ancho'} de la hoja` : isBack ? '' : ' · sin veta (se pueden girar)'}
+              {` · ${total} piezas`}
+            </div>
+            <table>
+              <thead><tr><th>#</th><th>Mueble</th><th>Pieza</th><th>Cant</th><th>Largo</th><th>Ancho</th><th>L1</th><th>L2</th><th>A1</th><th>A2</th>{grain && <th>Veta</th>}</tr></thead>
+              <tbody>
+                {pieces.map((p) => (
+                  <tr key={p.key}>
+                    <td>{++n}</td><td>{p.moduleName}</td><td>{p.name}</td><td style={{ textAlign: 'center' }}>{p.qty}</td>
+                    <td style={{ textAlign: 'right' }}><b>{p.length}</b></td><td style={{ textAlign: 'right' }}><b>{p.width}</b></td>
+                    <td style={{ textAlign: 'center' }}>{mark(p.edges.l1)}</td><td style={{ textAlign: 'center' }}>{mark(p.edges.l2)}</td>
+                    <td style={{ textAlign: 'center' }}>{mark(p.edges.a1)}</td><td style={{ textAlign: 'center' }}>{mark(p.edges.a2)}</td>
+                    {grain && <td style={{ textAlign: 'center' }}>{locked(p.front) ? 'Respetar' : 'Libre'}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        );
+      })}
+      <table style={{ marginTop: 10 }}>
+        <tbody>
+          <tr><td>Total de piezas</td><td style={{ textAlign: 'right' }}>{result.pieceCount}</td></tr>
+          <tr><td>Cubrecanto (incluye {s.edgeExtraPercent}% extra)</td><td style={{ textAlign: 'right' }}>{result.edgeMeters} m</td></tr>
+        </tbody>
+      </table>
+      <p style={{ fontSize: 11, color: '#555', marginTop: 16 }}>Recibido por: ______________________ &nbsp;&nbsp; Fecha de entrega: ______________</p>
     </div>
   );
 }

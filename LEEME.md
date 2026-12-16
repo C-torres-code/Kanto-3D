@@ -43,16 +43,13 @@ Sin la nube configurada, la app funciona igual en "Modo local" (los datos quedan
 
 > La realidad aumentada con la cámara necesita una dirección segura (https). En tu computador funciona el visor; en el celular funcionará cuando publiquemos la app en internet (Vercel).
 
-## 4. Conectar el asistente de IA (una sola vez)
-Sin esto, el asistente funciona en **modo básico** (entiende descripciones sencillas). Con la IA entiende cualquier descripción, pedidos de cambio y fotos de bocetos.
+## 4. Asistente de diseño (no hay que conectar nada)
+El asistente de diseño y la lectura de fotos o bocetos funcionan **dentro de la app, sin internet y sin cuentas externas**:
 
-1. Crea tu clave en https://console.anthropic.com → **API Keys** → **Create Key** (hay que cargar saldo; cada diseño cuesta muy poco). Cópiala: empieza por `sk-ant-`.
-2. En Supabase → **SQL Editor**, vuelve a ejecutar todo `supabase/schema.sql` (ahora crea el contador de uso diario).
-3. En Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**. Nombre: `disenar-ia`. Borra el ejemplo, pega todo el archivo `supabase/functions/disenar-ia/index.ts` y presiona **Deploy**. Deja activado **Verify JWT**.
-4. En **Edge Functions → Secrets** agrega:
-   - `ANTHROPIC_API_KEY` = tu clave (**nunca** la pongas en `.env.local` ni en la app).
-   - Opcional: `AI_DAILY_LIMIT` = diseños con IA por carpintero al día (40 si no lo pones).
-5. En la app: inicia sesión → **＋ Agregar** → **✨ Asistente IA**. El diseño mostrará la etiqueta "✨ IA".
+- **Describe el mueble**: escribe o dicta la descripción y la app propone de 2 a 4 opciones. Después puedes pedir cambios ("con isla", "en blanco", "sin alacenas").
+- **Foto o boceto**: la app busca el contorno del mueble y las líneas que lo dividen (columnas, entrepaños, cajones, puertas dobles) y propone de 2 a 4 opciones. Sale mejor con el dibujo de frente, en marcador oscuro y con buena luz. Escribe el ancho o el alto (en los campos o en las notas, por ejemplo "1,80 de ancho"); lo demás sale de la proporción del dibujo.
+
+La función `supabase/functions/disenar-ia` ya no se usa; puedes dejarla o borrarla de Supabase.
 
 ## 5. Publicar la app en internet (Vercel)
 Una sola vez:

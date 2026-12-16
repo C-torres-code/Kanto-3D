@@ -114,7 +114,7 @@ export function ClientPage({ token }: { token: string }) {
 
         <section className="client-viewer">
           <Suspense fallback={<div className="pad muted">Cargando 3D…</div>}>
-            <Viewer3D modules={modules} partsByModule={parts} boards={snap.boards} backs={snap.backs} selectedId={null} onSelect={() => {}} open={open} openIds={openIds} toggleWithoutSelect onToggleGroup={(g, close = []) => setOpenIds((ids) => (ids.includes(g) ? ids.filter((x) => x !== g) : [...ids.filter((x) => !close.includes(x)), g]))} showDims={false} room={snap.room} countertop={snap.countertop} light={light} />
+            <Viewer3D modules={modules} partsByModule={parts} boards={snap.boards} backs={snap.backs} selectedId={null} onSelect={() => {}} open={open} openIds={openIds} toggleWithoutSelect onToggleGroup={(g, close = []) => setOpenIds((ids) => (ids.includes(g) ? ids.filter((x) => x !== g && !close.includes(x)) : [...ids.filter((x) => !close.includes(x)), g]))} showDims={false} room={snap.room} countertop={snap.countertop} light={light} />
           </Suspense>
           <div className="toolbar">
             <button className={`chip ${open ? 'on' : ''}`} onClick={() => setOpen(!open)}>{open ? 'Cerrar' : 'Abrir'} puertas</button>

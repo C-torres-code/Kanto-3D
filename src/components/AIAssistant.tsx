@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
-import { buildFromSpec, type DesignSpec, type SpecBuild } from '../engine';
-import { designFromText, imageToBase64, type AiAnswer } from '../lib/ai';
-import { cloudEnabled } from '../lib/supabase';
+import { useRef, useState } from 'react';
+import { designOptions, sketchOptions, type DesignOption, type DesignSpec, type SpecBuild } from '../engine';
+import { imageToBase64 } from '../lib/ai';
+import { readSketch } from '../lib/sketchImage';
 import { useStore } from '../store';
-import { IsoPreview } from './IsoPreview';
+import { DesignPicker } from './DesignPicker';
 
 const EXAMPLES = [
   'Cocina en L de 3,20 por 2,40 con nevera de 70, alacenas con vidrio, frentes verde oliva y mesón de mármol',
@@ -13,7 +13,7 @@ const EXAMPLES = [
   'Vestier abierto de 3 metros en freijó',
 ];
 
-interface Turn { text: string; answer: AiAnswer; build: SpecBuild }
+interface Turn { text: string; options: DesignOption[]; chosen: number; notice?: string }
 
 // Dictado por voz del navegador (Chrome / Android)
 type SR = { lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void };
@@ -22,9 +22,6 @@ const SpeechRecognition = (window as unknown as { SpeechRecognition?: new () => 
 
 export function AIAssistant({ onApply }: { onApply: (l: SpecBuild) => void }) {
   const boards = useStore((s) => s.boards);
-  const backs = useStore((s) => s.backs);
-  const user = useStore((s) => s.user);
-  const setAuthOpen = useStore((s) => s.setAuthOpen);
   const [text, setText] = useState('');
   const [image, setImage] = useState<{ mediaType: string; data: string; preview: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,23 +29,32 @@ export function AIAssistant({ onApply }: { onApply: (l: SpecBuild) => void }) {
   const [listening, setListening] = useState(false);
   const rec = useRef<SR | null>(null);
   const last = turns[turns.length - 1];
-  const aiReady = cloudEnabled && !!user;
 
+  // Todo se diseña aquí mismo, sin conexión: de 2 a 4 opciones por pedido
   const run = async () => {
     const t = text.trim();
     if (!t && !image) return;
     setBusy(true);
     try {
-      const prev: DesignSpec | undefined = last?.answer.spec;
-      const answer = await designFromText(t, boards, { previous: prev, previousText: turns.map((x) => x.text).join('. '), image: image ? { mediaType: image.mediaType, data: image.data } : undefined, loggedIn: !!user });
-      const build = buildFromSpec(answer.spec, boards, backs);
-      setTurns((x) => [...x, { text: t || '(foto)', answer, build }]);
+      let options: DesignOption[];
+      let notice: string | undefined;
+      if (image) {
+        const grid = await readSketch(image.preview);
+        const r = sketchOptions(grid, { kind: 'auto', notes: t }, boards);
+        options = r.options;
+        notice = r.notice;
+      } else {
+        const prev: DesignSpec | undefined = last ? last.options[last.chosen].spec : undefined;
+        options = designOptions(t, boards, prev);
+      }
+      setTurns((x) => [...x, { text: t || '(foto o boceto)', options, chosen: 0, notice }]);
       setText('');
       setImage(null);
     } finally {
       setBusy(false);
     }
   };
+  const choose = (i: number) => setTurns((x) => x.map((tt, k) => (k === x.length - 1 ? { ...tt, chosen: i } : tt)));
 
   const toggleMic = () => {
     if (!SpeechRecognition) return;
@@ -67,8 +73,6 @@ export function AIAssistant({ onApply }: { onApply: (l: SpecBuild) => void }) {
     setListening(true);
     r.start();
   };
-
-  const stats = useMemo(() => (last ? last.build.modules.filter((m) => m.kind !== 'electro').length : 0), [last]);
 
   return (
     <div className="gen">
@@ -108,47 +112,23 @@ export function AIAssistant({ onApply }: { onApply: (l: SpecBuild) => void }) {
             {turns.map((t, i) => (
               <div key={i} className="turn">
                 <div className="you">{t.text}</div>
-                <div className="bot">{t.answer.spec.resumen}</div>
+                <div className="bot">{t.options.length} opciones. {t.options[t.chosen].spec.resumen}</div>
               </div>
             ))}
             <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setTurns([])}>Empezar de nuevo</button>
           </div>
         )}
 
-        {!aiReady && (
-          <div className="alert sugerencia">
-            <span>💡</span>
-            <div>
-              Ahora funciona en <b>modo básico</b>: entiende descripciones sencillas.
-              {cloudEnabled && !user ? <> <button className="btn sm ghost" style={{ padding: '0 4px' }} onClick={() => setAuthOpen(true)}>Inicia sesión</button> para usar la IA completa (también entiende fotos y bocetos).</> : ' Conecta la IA (ver LEEME) para descripciones libres, cambios y fotos de bocetos.'}
-            </div>
-          </div>
-        )}
+        <div className="alert sugerencia">
+          <span>💡</span>
+          <div>El diseñador funciona aquí mismo, sin internet: te propongo de 2 a 4 opciones. Con una foto o boceto, lee las divisiones del dibujo; escribe al lado las medidas (ej.: "1,80 de ancho") para que salga a escala.</div>
+        </div>
       </div>
 
       <div className="stack">
-        <div className="card" style={{ boxShadow: 'none', background: 'var(--surface-2)', padding: 8, minHeight: 280, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          {last ? <IsoPreview modules={last.build.modules} boards={boards} room={last.build.room} countertop={last.build.countertop} height={260} /> : <span className="muted small">Aquí aparece tu diseño</span>}
-        </div>
-        {last && (
-          <>
-            <div className="row">
-              <b className="grow">{last.build.name}</b>
-              <span className={`badge ${last.answer.source === 'ia' ? 'accent' : ''}`}>{last.answer.source === 'ia' ? '✨ IA' : 'Modo básico'}</span>
-            </div>
-            <div className="small muted">{stats} muebles{last.answer.remaining !== undefined ? ` · te quedan ${last.answer.remaining} diseños con IA hoy` : ''}</div>
-            {last.answer.notice && <div className="alert sugerencia small">{last.answer.notice}</div>}
-            {last.answer.spec.supuestos?.length > 0 && (
-              <div className="small">
-                <b>Supuse esto (revísalo):</b>
-                <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{last.answer.spec.supuestos.map((s, i) => <li key={i}>{s}</li>)}</ul>
-              </div>
-            )}
-            {last.build.warnings.map((w, i) => <div key={i} className="alert aviso">⚠️ {w}</div>)}
-            <button className="btn primary block" disabled={!last.build.modules.length} onClick={() => onApply(last.build)}>Crear este diseño</button>
-            <p className="small muted" style={{ margin: 0 }}>Después puedes ajustar cada mueble, cambiar colores y ver el despiece.</p>
-          </>
-        )}
+        {last
+          ? <DesignPicker options={last.options} chosen={last.chosen} onChoose={choose} onApply={onApply} notice={last.notice} />
+          : <div className="card" style={{ boxShadow: 'none', background: 'var(--surface-2)', padding: 8, minHeight: 280, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><span className="muted small">Aquí aparecen las opciones de tu diseño</span></div>}
       </div>
     </div>
   );

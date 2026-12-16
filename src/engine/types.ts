@@ -86,7 +86,7 @@ export interface Section {
   rails?: number; // tubos de colgar en espacios abiertos (clóset)
   opening?: 'lateral' | 'arriba'; // puertas batientes a los lados o hacia arriba (con pistón)
   innerDrawers?: number; // cajones internos detrás de las puertas
-  inner?: boolean; // cajones: bandeja interna (cajón dentro del cajón)
+  inner?: boolean; // cajones: cajón interno dentro del cajón (el frente de afuera tapa los dos)
 }
 
 /** Acabados y accesorios visibles (no se cortan de la hoja) */
@@ -229,7 +229,7 @@ export interface Part {
   pos: [number, number, number]; // esquina mínima (x, y, z) en coordenadas del módulo
   material: 'board' | 'front' | 'back' | 'metal';
   cut: { length: number; width: number; edges: Edges } | null; // null = no se corta (no pasa)
-  group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string; track?: number };
+  group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string; track?: number; after?: string[] };
   leg?: boolean; // pieza del tramo que dobla (esquinero en L)
   noHandle?: boolean; // frente sin tirador (hoja que va al lateral en el esquinero, cajón interno)
 }

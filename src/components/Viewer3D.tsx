@@ -225,6 +225,12 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
     const sameTrack = (id: string) => (leaves.some((l) => l.group!.id === id) ? leaves.filter((l) => l.group!.id !== id).map((l) => l.group!.id) : []);
     return { factor, sameTrack };
   }, [groups]);
+  // abierto: por "abrir todas" o tocándolo; lo que va detrás (cajón interno) solo si lo de adelante está abierto
+  const baseOpen = (g: NonNullable<Part['group']>) => (open && !(slide.factor.size > 0 && g.id.includes('-idrawer-'))) || !!openIds?.includes(g.id);
+  const byId = useMemo(() => new Map(groups.moving.map((ps) => [ps[0].group!.id, ps[0].group!])), [groups]);
+  const isOpen = (g: NonNullable<Part['group']>): boolean => baseOpen(g) && (!g.after?.length || g.after.some((a) => { const o = byId.get(a); return !!o && baseOpen(o); }));
+  // al cerrar algo se cierra lo que va detrás
+  const dependents = (id: string) => groups.moving.filter((ps) => ps[0].group!.after?.includes(id)).map((ps) => ps[0].group!.id);
   const decor = useMemo(() => moduleDecor(m, countertop), [m, countertop]);
   const hardware = useMemo(() => {
     const fixed: Prim[] = [];
@@ -252,9 +258,9 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
         </group>
       ))}
       {groups.moving.map((ps) => (
-        <MovingGroup key={ps[0].group!.id} parts={ps} mats={mats} open={(open && !(slide.factor.size > 0 && ps[0].group!.id.includes('-idrawer-'))) || !!openIds?.includes(ps[0].group!.id)} slideFactor={open && !openIds?.includes(ps[0].group!.id) ? slide.factor.get(ps[0].group!.id) ?? 1 : 1} selected={selected} depth={m.depth} xray={xray} handles={m.handle !== 'sin'} upper={m.kind === 'alto'} explodeOffset={off(ps[0])} hardware={hardware.byGroup.get(ps[0].group!.id) ?? []}
+        <MovingGroup key={ps[0].group!.id} parts={ps} mats={mats} open={isOpen(ps[0].group!)} slideFactor={open && !openIds?.includes(ps[0].group!.id) ? slide.factor.get(ps[0].group!.id) ?? 1 : 1} selected={selected} depth={m.depth} xray={xray} handles={m.handle !== 'sin'} upper={m.kind === 'alto'} explodeOffset={off(ps[0])} hardware={hardware.byGroup.get(ps[0].group!.id) ?? []}
           kids={(groups.children.get(ps[0].group!.id) ?? []).map((c) => ({ parts: c, hardware: hardware.byGroup.get(c[0].group!.id) ?? [] }))}
-          onToggle={canToggle ? () => onToggleGroup!(ps[0].group!.id, slide.sameTrack(ps[0].group!.id)) : undefined} />
+          onToggle={canToggle ? () => onToggleGroup!(ps[0].group!.id, [...slide.sameTrack(ps[0].group!.id), ...dependents(ps[0].group!.id)]) : undefined} />
       ))}
       {!explode && decor.map((d, i) => <PrimMesh key={i} prim={d} ledIntensity={ledIntensity} xray={xray} />)}
       {!explode && hardware.fixed.map((d, i) => <PrimMesh key={`hw${i}`} prim={d} xray={xray} />)}
@@ -357,7 +363,8 @@ function MovingGroup({ parts, mats, open, slideFactor = 1, selected, depth, xray
     } else if (g.type === 'slide') {
       ref.current.position.x = (g.shift ?? 0) * slideFactor * k; // la hoja corre sobre la otra
     } else {
-      ref.current.position.z = depth * 0.6 * k;
+      // el cajón interno (dentro del cajón) sale menos que el de afuera: queda escalonado y a la vista
+      ref.current.position.z = depth * (g.id.endsWith('-in') ? 0.38 : 0.6) * k;
     }
   });
   const isFront = (p: Part) => p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'corrediza';

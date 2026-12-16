@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, SAME_BOARD_BACK, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -444,8 +444,40 @@ test('puertas corredizas, abatibles hacia arriba y cajones internos', () => {
   const pot = tpl('bajo-estufa');
   pot.columns[0].sections[0].inner = true;
   const d = buildModule(pot, board, back, DEFAULT_SETTINGS);
-  assert.equal(d.hardware.slidePairs, 4); // 2 cajones + 2 bandejas
-  assert.ok(d.parts.some((p) => p.name.includes('bandeja interna')));
+  assert.equal(d.hardware.slidePairs, 4); // 2 cajones + 2 cajones internos
+  assert.ok(d.parts.some((p) => p.name === 'Frente de cajón interno (dentro del cajón)'));
+});
+
+test('cajón dentro del cajón: el frente de afuera tapa los dos y el interno llega hasta arriba', () => {
+  const m: CabinetModule = { ...tpl('bajo-2p'), width: 800, columns: [col([sec('cajones', 1, 'auto', { inner: true })])] };
+  const { parts, hardware, warnings } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  assert.ok(!warnings.some((w) => w.level === 'error'));
+  assert.equal(hardware.slidePairs, 2);
+  const outer = parts.find((p) => p.name === 'Frente de cajón')!;
+  const inner = parts.find((p) => p.name === 'Frente de cajón interno (dentro del cajón)')!;
+  // el frente de afuera tapa al interno (por delante, más alto y más ancho)
+  assert.ok(inner.pos[2] + inner.size[2] <= outer.pos[2]);
+  assert.ok(inner.pos[1] >= outer.pos[1] && inner.pos[1] + inner.size[1] <= outer.pos[1] + outer.size[1] + 60);
+  assert.ok(inner.size[0] <= outer.size[0]);
+  // de todo el ancho del hueco y hasta el tope de arriba (travesaño o techo)
+  const lat = parts.filter((p) => p.role === 'lateral');
+  assert.ok(inner.size[0] >= lat[1].pos[0] - (lat[0].pos[0] + lat[0].size[0]) - 8);
+  const top = Math.min(...parts.filter((p) => ['travesano', 'travesano_frontal', 'techo'].includes(p.role)).map((p) => p.pos[1]));
+  assert.ok(top - (inner.pos[1] + inner.size[1]) <= 6, `llega arriba (${top - (inner.pos[1] + inner.size[1])} mm)`);
+  // grupos independientes: el interno se abre solo con el de afuera abierto
+  assert.notEqual(inner.group!.id, outer.group!.id);
+  assert.deepEqual(inner.group!.after, [outer.group!.id]);
+  assert.ok(inner.noHandle);
+  // las dos cajas no se cruzan
+  const boxes = (gid: string) => parts.filter((p) => p.group?.id === gid && p.role === 'cajon_lado');
+  const ob = boxes(outer.group!.id), ib = boxes(inner.group!.id);
+  assert.ok(Math.max(...ob.map((b) => b.pos[1] + b.size[1])) < Math.min(...ib.map((b) => b.pos[1])));
+  // cajones internos del clóset detrás de puertas de bisagra: se abren con la puerta abierta
+  const cl = { ...tpl('closet-colgadero') };
+  cl.columns[0].sections[0].innerDrawers = 2;
+  const c = buildModule(cl, board, back, DEFAULT_SETTINGS);
+  const doors = c.parts.filter((p) => p.role === 'puerta').map((p) => p.group!.id);
+  for (const f of c.parts.filter((p) => p.name === 'Frente de cajón interno')) assert.ok(f.group!.after!.every((a) => doors.includes(a)) && f.group!.after!.length > 0);
 });
 
 test('fondo trasero configurable y travesaños traseros', () => {
@@ -767,4 +799,76 @@ test('suplemento lateral justo detrás de la regleta, del alto de los cajones y 
   assert.ok(h.plans.some((p) => p.unplaced.length > 0));
   const v = computeProject({ ...newProject('k'), modules: mods, grainLook: 'vertical' }, cat2);
   assert.ok(v.plans.every((p) => p.unplaced.length === 0));
+});
+
+test('diseñador propio: de 2 a 4 opciones por descripción, todas fabricables', () => {
+  const texts = ['cocina en L de 3,20 por 2,40 con nevera de 70', 'cocina de 2,40', 'clóset de 2 metros con corredizas', 'vestier de 3 metros', 'centro de tv de 1,80', 'mueble de baño', 'escritorio', 'algo raro sin sentido'];
+  for (const t of texts) {
+    const opts = designOptions(t, catalog.boards);
+    assert.ok(opts.length >= 2 && opts.length <= 4, `${t}: ${opts.length} opciones`);
+    const keys = new Set(opts.map((o) => JSON.stringify(o.spec)));
+    assert.equal(keys.size, opts.length, 'opciones distintas');
+    for (const o of opts) {
+      const b = buildFromSpec(o.spec, catalog.boards, catalog.backs);
+      assert.ok(b.modules.length > 0, `${t} / ${o.titulo}`);
+      const res = computeProject({ ...newProject('k'), modules: b.modules }, catalog);
+      assert.ok(!res.warnings.some((w) => w.level === 'error'), `${t} / ${o.titulo}: ${res.warnings.filter((w) => w.level === 'error').map((w) => w.message).join(' | ')}`);
+    }
+  }
+  // un cambio sobre la opción elegida
+  const first = designOptions('cocina lineal de 3 metros', catalog.boards)[0].spec;
+  const changed = designOptions('con isla', catalog.boards, first);
+  assert.equal(changed[0].spec.cocina!.forma, 'isla');
+});
+
+/** Dibuja un boceto a mano alzada en una imagen gris */
+function drawSketch(w: number, h: number, lines: [number, number, number, number][]) {
+  const g = new Uint8Array(w * h).fill(232);
+  let seed = 7;
+  const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  for (const [x0, y0, x1, y1] of lines) {
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    for (let i = 0; i <= n; i++) {
+      const wob = Math.round((rnd() - 0.5) * 3);
+      const x = Math.round(x0 + ((x1 - x0) * i) / n) + (x0 === x1 ? wob : 0);
+      const y = Math.round(y0 + ((y1 - y0) * i) / n) + (y0 === y1 ? wob : 0);
+      for (let d = 0; d < 2; d++) { const xx = x + (x0 === x1 ? d : 0), yy = y + (y0 === y1 ? d : 0); if (xx >= 0 && xx < w && yy >= 0 && yy < h) g[yy * w + xx] = 35; }
+    }
+  }
+  for (let i = 0; i < 300; i++) g[Math.floor(rnd() * w * h)] = 70; // manchas del papel
+  return g;
+}
+
+test('lee un boceto: marco, columnas, cajones y puertas dobles', () => {
+  // clóset: 3 columnas; la del medio con 3 cajones abajo y entrepaño; la izquierda con dos puertas
+  const g = drawSketch(400, 400, [
+    [100, 30, 340, 30], [100, 370, 340, 370], [100, 30, 100, 370], [340, 30, 340, 370],
+    [180, 30, 180, 370], [260, 30, 260, 370],
+    [180, 300, 260, 300], [180, 335, 260, 335], [180, 265, 260, 265], [180, 120, 260, 120],
+    [140, 50, 140, 350],
+  ]);
+  const grid = analyzeSketch(g, 400, 400)!;
+  assert.ok(grid, 'leyó el dibujo');
+  assert.ok(Math.abs(grid.aspect - 340 / 240) < 0.05, `proporción ${grid.aspect}`);
+  assert.equal(grid.columns.length, 3);
+  assert.equal(grid.columns[1].cells.length, 5);
+  assert.ok(grid.columns[0].cells[0].split, 'dos puertas a la izquierda');
+  assert.ok(!grid.columns[2].cells[0].split);
+  const r = sketchOptions(grid, { kind: 'auto', notes: '1,80 de ancho, clóset' }, catalog.boards);
+  assert.ok(r.options.length >= 2 && r.options.length <= 4);
+  for (const o of r.options) {
+    const b = buildFromSpec(o.spec, catalog.boards, catalog.backs);
+    const m = b.modules[0];
+    assert.equal(m.width, 1800);
+    assert.ok(Math.abs(m.height - Math.min(2480, Math.round(1800 * grid.aspect))) <= 1, `alto por proporción ${m.height}`);
+    assert.equal(m.kind, 'closet');
+    const res = computeProject({ ...newProject('k'), modules: b.modules }, catalog);
+    assert.ok(!res.warnings.some((w) => w.level === 'error'), `${o.titulo}: ${res.warnings.filter((w) => w.level === 'error').map((w) => w.message).join(' | ')}`);
+  }
+  const drawn = buildFromSpec(r.options[0].spec, catalog.boards, catalog.backs).modules[0];
+  assert.equal(drawn.columns.length, 3);
+  assert.ok(drawn.columns[1].sections.some((s) => s.kind === 'cajones' && s.count >= 2), 'cajones en la columna del medio');
+  // sin dibujo legible: igual da opciones con las medidas
+  const blank = sketchOptions(analyzeSketch(new Uint8Array(200 * 200).fill(240), 200, 200), { kind: 'cocina', width: 2400 }, catalog.boards);
+  assert.ok(blank.options.length >= 2 && blank.notice);
 });

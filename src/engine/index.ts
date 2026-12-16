@@ -9,3 +9,5 @@ export * from './designs';
 export * from './decor';
 export * from './assembly';
 export * from './ai-spec';
+export * from './designer';
+export * from './sketch';

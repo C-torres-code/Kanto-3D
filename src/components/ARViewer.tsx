@@ -33,7 +33,9 @@ function loadModelViewer(): Promise<void> {
 }
 
 /** Arma el modelo 3D en metros, con el piso en y = 0 y centrado, y lo exporta como GLB */
-async function buildGlb({ modules, partsByModule, boards, backs, countertop }: Omit<Props, 'title' | 'onClose'>): Promise<Blob> {
+interface Built { blob: Blob; size: { w: number; h: number; d: number }; bottom: number }
+
+async function buildGlb({ modules, partsByModule, boards, backs, countertop }: Omit<Props, 'title' | 'onClose'>): Promise<Built> {
   const scene = new THREE.Scene();
   const root = new THREE.Group();
   root.scale.setScalar(0.001);
@@ -90,11 +92,18 @@ async function buildGlb({ modules, partsByModule, boards, backs, countertop }: O
   root.position.y -= box.min.y;
 
   const result = await new GLTFExporter().parseAsync(scene, { binary: true });
-  return new Blob([result as ArrayBuffer], { type: 'model/gltf-binary' });
+  // tamaño real en metros (para mostrar las medidas y verificar la escala) y altura real desde el piso
+  const size = box.getSize(new THREE.Vector3());
+  return { blob: new Blob([result as ArrayBuffer], { type: 'model/gltf-binary' }), size: { w: size.x, h: size.y, d: size.z }, bottom: box.min.y };
 }
+
+const m = (meters: number) => `${meters.toFixed(2).replace('.', ',')} m`;
 
 export function ARViewer(props: Props) {
   const [url, setUrl] = useState<string | null>(null);
+  const [dims, setDims] = useState<Built['size'] | null>(null);
+  const [bottom, setBottom] = useState(0);
+  const [showDims, setShowDims] = useState(true);
   const [err, setErr] = useState('');
   // los muebles colgados (alacenas, repisas) se ubican mejor en la pared
   const [placement, setPlacement] = useState<'floor' | 'wall'>(() => (props.modules.length > 0 && props.modules.every((m) => m.kind === 'alto') ? 'wall' : 'floor'));
@@ -103,9 +112,11 @@ export function ARViewer(props: Props) {
     let alive = true;
     let objectUrl: string | null = null;
     Promise.all([loadModelViewer(), buildGlb(props)])
-      .then(([, blob]) => {
+      .then(([, built]) => {
         if (!alive) return;
-        objectUrl = URL.createObjectURL(blob);
+        objectUrl = URL.createObjectURL(built.blob);
+        setDims(built.size);
+        setBottom(built.bottom);
         setUrl(objectUrl);
       })
       .catch((e) => { console.error(e); setErr('No se pudo preparar el modelo. Revisa tu conexión a internet.'); });
@@ -135,11 +146,18 @@ export function ARViewer(props: Props) {
               'camera-controls': true,
               'touch-action': 'pan-y',
               'shadow-intensity': '1',
+              'xr-environment': true,
               exposure: '1',
               alt: props.title,
               style: { width: '100%', height: '100%' },
             },
             createElement('button', { slot: 'ar-button', className: 'btn primary ar-btn' }, '📱 Abrir cámara y ubicar el mueble'),
+            // medidas reales: también se ven con la cámara (para comprobar el tamaño contra la pared)
+            ...(showDims && dims ? [
+              createElement('div', { key: 'w', slot: 'hotspot-ancho', className: 'ar-dim', 'data-position': `0m ${dims.h + 0.04}m ${dims.d / 2}m`, 'data-normal': '0m 1m 0m' }, `↔ ${m(dims.w)}`),
+              createElement('div', { key: 'h', slot: 'hotspot-alto', className: 'ar-dim', 'data-position': `${dims.w / 2 + 0.04}m ${dims.h / 2}m ${dims.d / 2}m`, 'data-normal': '1m 0m 0m' }, `↕ ${m(dims.h)}`),
+              createElement('div', { key: 'd', slot: 'hotspot-fondo', className: 'ar-dim', 'data-position': `${dims.w / 2}m 0.02m 0m`, 'data-normal': '1m 0m 0m' }, `fondo ${m(dims.d)}`),
+            ] : []),
           )}
         </div>
         <div className="pad stack" style={{ gap: 8 }}>
@@ -150,12 +168,28 @@ export function ARViewer(props: Props) {
               <button className={placement === 'wall' ? 'on' : ''} onClick={() => setPlacement('wall')}>Pared</button>
             </div>
           </div>
-          <div className="small muted">
-            {placement === 'floor'
-              ? '1) Apunta al piso y mueve el celular despacio hasta que aparezca el mueble. 2) Arrástralo con un dedo hasta pegarlo a la pared. 3) Gíralo con dos dedos para que quede paralelo a la pared.'
-              : '1) Apunta a la pared a 1 o 2 metros y muévete despacio de lado a lado (una pared lisa y bien iluminada se detecta mejor). 2) Toca la pared donde va el mueble. 3) Arrástralo con un dedo para subirlo, bajarlo o correrlo.'}
-            {' '}El mueble se ve en su tamaño real. En iPhone se abre el visor de Apple: ahí también se arrastra y se gira con los dedos.
-          </div>
+          {dims && (
+            <div className="row wrap small" style={{ gap: 8 }}>
+              <span><b>Tamaño real:</b> {m(dims.w)} de ancho × {m(dims.h)} de alto × {m(dims.d)} de fondo</span>
+              <label className="check"><input type="checkbox" checked={showDims} onChange={(e) => setShowDims(e.target.checked)} /> Ver medidas en la cámara</label>
+            </div>
+          )}
+          <ol className="small muted ar-steps">
+            {placement === 'floor' ? (
+              <>
+                <li>Apunta al piso a 1 o 2 metros y mueve el celular despacio de lado a lado hasta que aparezca el mueble.</li>
+                <li>Arrástralo con un dedo hasta pegarlo a la pared. Con dos dedos solo gira: el tamaño queda fijo, es el real.</li>
+                <li>Compara con las medidas que aparecen encima del mueble. Si lo ves pequeño, aléjate un paso: la cámara del celular engaña de cerca.</li>
+              </>
+            ) : (
+              <>
+                <li>Párate a 1,5 m de la pared con buena luz. Si la pared es lisa y blanca, pega una hoja o cinta de enmascarar: así el celular la reconoce más rápido.</li>
+                <li>Mueve el celular despacio de lado a lado y toca la pared <b>a {m(bottom + (dims?.h ?? 0) / 2)} del piso</b>: ahí queda el centro del mueble{bottom > 0.05 ? ` (va colgado: su parte de abajo queda a ${m(bottom)})` : ''}.</li>
+                <li>Arrástralo con un dedo para subirlo, bajarlo o correrlo hasta su sitio. Las medidas de encima te ayudan a cuadrarlo.</li>
+              </>
+            )}
+          </ol>
+          <div className="small muted">En iPhone se abre el visor de Apple: ahí también se arrastra con un dedo y el tamaño es el real.</div>
         </div>
       </div>
     </div>

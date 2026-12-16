@@ -28,7 +28,7 @@ export function Library({ projectId, onClose, initialTab }: { projectId: string;
           <h2 className="grow">Agregar al proyecto</h2>
           <button className="iconbtn" onClick={onClose}>✕</button>
           <div className="tabs" style={{ width: '100%', position: 'static', padding: 0, border: 0 }}>
-            <button className={`tab ${tab === 'ia' ? 'on' : ''}`} onClick={() => setTab('ia')}>✨ Asistente IA</button>
+            <button className={`tab ${tab === 'ia' ? 'on' : ''}`} onClick={() => setTab('ia')}>✨ Asistente de diseño</button>
             <button className={`tab ${tab === 'boceto' ? 'on' : ''}`} onClick={() => setTab('boceto')}>📷 Foto o boceto</button>
             <button className={`tab ${tab === 'generar' ? 'on' : ''}`} onClick={() => setTab('generar')}>⚡ Generar por medidas</button>
             <button className={`tab ${tab === 'disenos' ? 'on' : ''}`} onClick={() => setTab('disenos')}>Diseños completos <span className="badge count">{DESIGNS.length}</span></button>

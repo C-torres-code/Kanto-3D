@@ -209,7 +209,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   }
 
   /** Caja de cajón con sus correderas. Devuelve el alto de la caja. */
-  const addDrawerBox = (grp: NonNullable<Part['group']>, bx: number, boxW: number, by: number, bh: number, frontZ: number, depthAvail: number, inner: boolean, label: string) => {
+  const addDrawerBox = (grp: NonNullable<Part['group']>, bx: number, boxW: number, by: number, bh: number, frontZ: number, depthAvail: number, label: string) => {
     const slide = [...SLIDE_LENGTHS].reverse().find((s) => s <= depthAvail - 20);
     if (!slide) { warn('error', 'No hay fondo suficiente para correderas de cajón.'); return; }
     const zb = frontZ - slide;
@@ -220,25 +220,6 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     add('cajon_fondo', `Piso de ${label}`, [boxW, Math.max(3, drawerBottomT), slide], [bx, by - Math.max(3, drawerBottomT), zb], 'back', { length: slide, width: boxW, edges: E() }, grp);
     hw.slidePairs += 1;
     hw.slideLengths[String(slide)] = (hw.slideLengths[String(slide)] || 0) + 1;
-    if (inner && bh >= 180) {
-      // bandeja interna (cajón dentro del cajón) en la parte de arriba
-      const trayW = boxW - 2 * t - 2 * SLIDE_CLEARANCE;
-      const trayH = 70;
-      const trayY = by + bh - trayH - 10;
-      const tray = [...SLIDE_LENGTHS].reverse().find((s) => s <= slide - 40);
-      if (tray && trayW > 120) {
-        const tz = frontZ - t - 10 - tray;
-        const tx = bx + t + SLIDE_CLEARANCE;
-        add('cajon_lado', 'Lateral de bandeja interna', [t, trayH, tray], [tx, trayY, tz], 'board', { length: tray, width: trayH, edges: E(true) }, grp);
-        add('cajon_lado', 'Lateral de bandeja interna', [t, trayH, tray], [tx + trayW - t, trayY, tz], 'board', { length: tray, width: trayH, edges: E(true) }, grp);
-        add('cajon_frente_int', 'Frente/trasera de bandeja interna', [trayW - 2 * t, trayH, t], [tx + t, trayY, tz + tray - t], 'board', { length: trayW - 2 * t, width: trayH, edges: E(true) }, grp);
-        add('cajon_frente_int', 'Frente/trasera de bandeja interna', [trayW - 2 * t, trayH, t], [tx + t, trayY, tz], 'board', { length: trayW - 2 * t, width: trayH, edges: E(true) }, grp);
-        add('cajon_fondo', 'Piso de bandeja interna', [trayW, 3, tray], [tx, trayY - 3, tz], 'back', { length: tray, width: trayW, edges: E() }, grp);
-        hw.slidePairs += 1;
-        hw.slideLengths[String(tray)] = (hw.slideLengths[String(tray)] || 0) + 1;
-        return true;
-      }
-    }
     return false;
   };
 
@@ -290,6 +271,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
       };
 
       if (sec.kind === 'puertas') {
+        const doorIds: string[] = []; // los cajones internos solo se abren con la puerta abierta
         if (!sliding) {
           const c = Math.max(1, Math.min(2, sec.count || 1));
           const dw = (fx1 - fx0 - (c - 1) * g) / c;
@@ -299,6 +281,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
             const dx = fx0 + k * (dw + g);
             const hinge: 'left' | 'right' = c === 2 ? (k === 0 ? 'left' : 'right') : m.hingeSide ?? (i >= nc / 2 && nc > 1 ? 'right' : 'left');
             const gid = `${m.id}-door-${i}-${j}-${k}`;
+            doorIds.push(gid);
             const glass = !!sec.glass;
             const group: Part['group'] = up
               ? { id: gid, type: 'lift', pivot: [dx, fy1, D] }
@@ -349,12 +332,12 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
           const frontW = iw - 2 * INNER_FRONT_GAP;
           for (let q = 0; q < k; q++) {
             const gid = `${m.id}-idrawer-${i}-${j}-${q}`;
-            const grp = { id: gid, type: 'drawer' as const };
+            const grp = { id: gid, type: 'drawer' as const, after: doorIds.length ? doorIds : undefined };
             const fTop = y + sh - g / 2 - q * INNER_DRAWER_SLOT; // justo debajo del estante de arriba
             const fy = fTop - fh;
             const front = add('frente_cajon', 'Frente de cajón interno', [frontW, fh, t], [x0 + reg + INNER_FRONT_GAP, fy, frontZ - t], 'front', { length: frontW, width: fh, edges: ALL }, grp);
             front.noHandle = true;
-            addDrawerBox(grp, x0 + reg + SLIDE_CLEARANCE, boxW, fy + 20, fh - 50, frontZ - t, frontZ - t - bt, false, 'cajón interno');
+            addDrawerBox({ ...grp, after: doorIds.length ? doorIds : undefined }, x0 + reg + SLIDE_CLEARANCE, boxW, fy + 20, fh - 50, frontZ - t, frontZ - t - bt, 'cajón interno');
           }
         }
         addShelves(sec.shelves ?? 0, y, y + sh - k * INNER_DRAWER_SLOT);
@@ -371,7 +354,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
         const boxW = cw - 2 * SLIDE_CLEARANCE;
         const space = sh / c;
         const bh = Math.max(60, Math.min(fh - 50, space - 30));
-        let trays = 0;
+        let inners = 0;
         for (let k = 0; k < c; k++) {
           const fy = fy0 + k * (fh + g);
           const gid = `${m.id}-drawer-${i}-${j}-${k}`;
@@ -379,9 +362,25 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
           add('frente_cajon', 'Frente de cajón', [fw, fh, t], [fx0, fy, D], 'front', { length: fw, width: fh, edges: ALL }, grp);
           if (handles) hw.handles += 1;
           const by = Math.max(y + 5, fy + 20);
-          if (addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, bh, D, Dc, !!sec.inner, 'cajón')) trays++;
+          if (sec.inner) {
+            // Cajón dentro del cajón: el frente de afuera tapa los dos. Abajo va el cajón principal (más bajo)
+            // y arriba, detrás del frente, un cajón interno de todo el ancho que llega hasta el tope de arriba.
+            // Cada uno con sus correderas: se abre primero el de afuera y después el interno.
+            const innerTop = k === c - 1 ? y + sh - 3 : fy + fh - 5;
+            const ih = Math.round(Math.max(90, Math.min(160, (innerTop - by) * 0.38)));
+            const outerH = innerTop - ih - 8 - by;
+            if (outerH >= 60) {
+              add('frente_cajon', 'Frente de cajón interno (dentro del cajón)', [cw - 2 * INNER_FRONT_GAP, ih, t], [x0 + INNER_FRONT_GAP, innerTop - ih, D - 2 - t], 'front', { length: cw - 2 * INNER_FRONT_GAP, width: ih, edges: ALL },
+                { id: `${gid}-in`, type: 'drawer', after: [gid] }).noHandle = true;
+              addDrawerBox({ id: `${gid}-in`, type: 'drawer', after: [gid] }, x0 + SLIDE_CLEARANCE, boxW, innerTop - ih + 15, ih - 30, D - 2 - t, Dc - t - 2, 'cajón interno');
+              addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, outerH, D, Dc, 'cajón');
+              inners++;
+              continue;
+            }
+          }
+          addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, bh, D, Dc, 'cajón');
         }
-        if (sec.inner && trays === 0) warn('aviso', 'Los cajones son muy bajos para llevar bandeja interna (se necesita caja de 18 cm o más).');
+        if (sec.inner && inners === 0) warn('aviso', 'Los cajones son muy bajos para llevar cajón interno: el frente debe medir unos 25 cm o más.');
       }
       // tubos de colgar
       const tubes = Math.max(0, sec.rails ?? 0);
