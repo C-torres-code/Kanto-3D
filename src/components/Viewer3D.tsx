@@ -96,6 +96,8 @@ export default function Viewer3D(props: ViewerProps) {
       gl={{ preserveDrawingBuffer: true, antialias: true }}
     >
       <color attach="background" args={[bg]} />
+      {/* etiqueta vacía: la primera etiqueta HTML del visor queda mal ubicada al iniciar, así que la absorbe esta */}
+      <Html>{null}</Html>
       <hemisphereLight args={[L.hemi[0], L.hemi[1], L.hemi[2]]} />
       <directionalLight position={[center.x + 2.5, mode === 'tarde' ? 1.6 : 4, 3]} color={L.sun[0]} intensity={L.sun[1]} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004}>
         <orthographicCamera attach="shadow-camera" args={[-6, 6, 6, -6, 0.1, 20]} />
@@ -220,7 +222,8 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
     return { fixed, moving: all.filter((ps) => !ps[0].group!.parent), children };
   }, [parts]);
   const canToggle = !!onToggleGroup && (selected || toggleWithoutSelect);
-  const layout = useMemo(() => (moreDims ? moduleLayout(m, board, DEFAULT_SETTINGS) : null), [moreDims, m, board]);
+  // las etiquetas quedan montadas y solo se ocultan: montar y desmontar muchas etiquetas HTML a la vez falla en el visor
+  const layout = useMemo(() => moduleLayout(m, board, DEFAULT_SETTINGS), [m, board]);
   // corredizas: al abrir todas, las hojas corren hasta la mitad (quedan a la vista los dos lados);
   // la del centro (si son impares) corre completa detrás de una de los lados.
   // Al abrir una sola, las demás hojas del mueble se cierran (con corredizas se abre un lado a la vez).
@@ -271,23 +274,23 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
       ))}
       {!explode && decor.map((d, i) => <PrimMesh key={i} prim={d} ledIntensity={ledIntensity} xray={xray} />)}
       {!explode && hardware.fixed.map((d, i) => <PrimMesh key={`hw${i}`} prim={d} xray={xray} />)}
-      {showDims && (
+      {(
         <>
-          <DimTag at={[m.width / 2, m.height + 40, m.depth]} value={m.width} selected={selected} title="Ancho" onSave={onEdit && ((v) => onEdit({ width: v }))} />
-          <DimTag at={[m.width + 40, m.height / 2, m.depth]} value={m.height} selected={selected} title="Alto" onSave={onEdit && ((v) => onEdit({ height: v }))} />
+          <DimTag hidden={!showDims} at={[m.width / 2, m.height + 40, m.depth]} value={m.width} selected={selected} title="Ancho" onSave={onEdit && ((v) => onEdit({ width: v }))} />
+          <DimTag hidden={!showDims} at={[m.width + 40, Math.max(0, m.plinth) + (m.height - Math.max(0, m.plinth)) / 2, m.depth]} value={m.height - Math.max(0, m.plinth)} selected={selected} title="Alto (sin la base)" onSave={onEdit && ((v) => onEdit({ height: v + Math.max(0, m.plinth) }))} />
           {m.corner && (
-            <DimTag at={[m.corner.side === 'right' ? m.width - m.depth / 2 : m.depth / 2, m.height + 40, m.corner.length]} value={m.corner.length} selected={selected} title="Largo en la otra pared" onSave={onEdit && ((v) => onEdit({ corner: { ...m.corner!, length: v } }))} />
+            <DimTag hidden={!showDims} at={[m.corner.side === 'right' ? m.width - m.depth / 2 : m.depth / 2, m.height + 40, m.corner.length]} value={m.corner.length} selected={selected} title="Largo en la otra pared" onSave={onEdit && ((v) => onEdit({ corner: { ...m.corner!, length: v } }))} />
           )}
         </>
       )}
-      {moreDims && layout && (
+      {layout && (
         <>
           {layout.columns.length > 1 && layout.columns.map((c, i) => (
-            <DimTag key={`c${i}`} at={[c.x0 + c.width / 2, Math.max(m.plinth, 0) + 30, m.depth + 25]} value={Math.round(c.width)} selected={selected} small title={`Ancho de la columna ${i + 1} (por dentro)`}
+            <DimTag hidden={!moreDims} key={`c${i}`} at={[c.x0 + c.width / 2, Math.max(m.plinth, 0) + 30, m.depth + 25]} value={Math.round(c.width)} selected={selected} small title={`Ancho de la columna ${i + 1} (por dentro)`}
               onSave={onEdit && ((v) => onEdit({ columns: setFixed(m.columns, i, v, (col, w) => ({ ...col, width: w }), (col) => col.width === 'auto') }))} />
           ))}
           {layout.columns.map((c, i) => c.sections.length > 1 && c.sections.map((sct, j) => (
-            <DimTag key={`s${i}-${j}`} at={[c.x0 + Math.min(70, c.width / 3), sct.y0 + sct.height / 2, m.depth + 25]} value={Math.round(sct.height)} selected={selected} small title={`Alto de la parte ${j + 1} de la columna ${i + 1} (por dentro)`}
+            <DimTag hidden={!moreDims} key={`s${i}-${j}`} at={[c.x0 + Math.min(70, c.width / 3), sct.y0 + sct.height / 2, m.depth + 25]} value={Math.round(sct.height)} selected={selected} small title={`Alto de la parte ${j + 1} de la columna ${i + 1} (por dentro)`}
               onSave={onEdit && ((v) => onEdit({ columns: m.columns.map((col, ci) => (ci === i ? { ...col, sections: setFixed(col.sections, j, v, (x, h) => ({ ...x, height: h }), (x) => x.height === 'auto') } : col)) }))} />
           )))}
         </>
@@ -414,22 +417,27 @@ function setFixed<T>(list: T[], i: number, v: number, setV: (x: T, v: number | '
 }
 
 /** Etiqueta de medida; con doble clic se convierte en un campo para escribir la medida nueva */
-function DimTag({ at, value, selected, small, title, onSave }: { at: [number, number, number]; value: number; selected: boolean; small?: boolean; title?: string; onSave?: (v: number) => void }) {
+function DimTag({ at, value, selected, small, title, onSave, hidden }: { at: [number, number, number]; value: number; selected: boolean; small?: boolean; title?: string; onSave?: (v: number) => void; hidden?: boolean }) {
   const [edit, setEdit] = useState(false);
   const [txt, setTxt] = useState(String(value));
+  const busy = useRef(false);
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   const commit = () => {
+    if (busy.current) return;
+    busy.current = true;
     const v = Math.round(Number(txt.replace(',', '.')));
     setEdit(false);
     if (onSave && Number.isFinite(v) && v > 0 && v !== value) onSave(v);
   };
   return (
     <Html position={at} center zIndexRange={[20, 0]}>
-      {edit ? (
+      {hidden ? null : edit ? (
         <input className="dimedit" autoFocus inputMode="numeric" value={txt} onChange={(e) => setTxt(e.target.value)} onBlur={commit}
-          onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEdit(false); e.stopPropagation(); }} onPointerDown={(e) => e.stopPropagation()} />
+          onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { busy.current = true; setEdit(false); } e.stopPropagation(); }} onPointerDown={stop} onPointerUp={stop} onClick={stop} />
       ) : (
         <div className={`dimtag ${selected ? 'sel' : ''} ${small ? 'small-dim' : ''} ${onSave ? 'editable' : ''}`} title={onSave ? `${title ?? 'Medida'}: doble clic para cambiarla` : title}
-          onDoubleClick={onSave ? (e) => { e.stopPropagation(); setTxt(String(value)); setEdit(true); } : undefined}>{value}</div>
+          onPointerDown={onSave ? stop : undefined} onPointerUp={onSave ? stop : undefined} onClick={onSave ? stop : undefined}
+          onDoubleClick={onSave ? (e) => { e.stopPropagation(); busy.current = false; setTxt(String(value)); setEdit(true); } : undefined}>{value}</div>
       )}
     </Html>
   );

@@ -41,8 +41,10 @@ export function Editor({ projectId }: { projectId: string }) {
   const [openIds, setOpenIds] = useState<string[]>([]); // puertas abiertas una por una
   // al abrir una corrediza se cierran las que van por su mismo riel (no pueden quedar una encima de otra)
   const toggleGroup = (gid: string, close: string[] = []) => setOpenIds((ids) => (ids.includes(gid) ? ids.filter((x) => x !== gid && !close.includes(x)) : [...ids.filter((x) => !close.includes(x)), gid]));
-  const [dims, setDims] = useState(true);
-  const [moreDims, setMoreDims] = useState(false);
+  /** Medidas: 0 apagadas, 1 normales, 2 todas (con las internas) */
+  const [dimsMode, setDimsMode] = useState<0 | 1 | 2>(1);
+  const dims = dimsMode > 0;
+  const moreDims = dimsMode === 2;
   const updateModule = useStore((s) => s.updateModule);
   const [ar, setAr] = useState(false);
   const [light, setLight] = useState<LightMode>('dia');
@@ -159,8 +161,9 @@ export function Editor({ projectId }: { projectId: string }) {
           {selectedId && !open && <div className="viewer-hint small">Toca una puerta o un cajón del mueble para abrirla</div>}
           <div className="toolbar">
             <button className={`chip ${open || openIds.length ? 'on' : ''}`} onClick={() => { if (open || openIds.length) { setOpen(false); setOpenIds([]); } else setOpen(true); }} title="Con un mueble seleccionado, toca una puerta o un cajón para abrir solo esa">{open || openIds.length ? 'Cerrar' : 'Abrir'} puertas</button>
-            <button className={`chip ${dims ? 'on' : ''}`} onClick={() => setDims(!dims)} title="Doble clic en una medida para cambiarla">Medidas</button>
-            <button className={`chip ${moreDims ? 'on' : ''}`} onClick={() => setMoreDims(!moreDims)} title="Ancho de cada columna y alto de cada parte (por dentro). Doble clic para cambiarlas">Medidas internas</button>
+            <button className={`chip ${dims ? 'on' : ''}`} onClick={() => setDimsMode(((dimsMode + 1) % 3) as 0 | 1 | 2)}
+              title={dimsMode === 1 ? 'Oprime de nuevo para ver también las medidas internas. Doble clic en una medida para cambiarla' : dimsMode === 2 ? 'Oprime de nuevo para ocultar las medidas' : 'Mostrar medidas'}>
+              {dimsMode === 2 ? 'Medidas: todas' : 'Medidas'}</button>
             <button className={`chip ${xray ? 'on' : ''}`} onClick={() => setXray(!xray)} title="Ver por dentro">Rayos X</button>
             <button className={`chip ${explode ? 'on' : ''}`} onClick={() => setExplode(!explode)} title="Separar las piezas">Despiezar</button>
             {SHOW_LIGHT_MODES && <div className="seg">
