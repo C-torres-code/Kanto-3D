@@ -13,7 +13,7 @@ export function assemblySteps(m: CabinetModule, parts: Part[]): AssemblyStep[] {
   const top = m.kind === 'bajo' ? 'los travesaños' : 'el techo';
   if (m.corner) {
     steps.push({ title: 'Arma el cuerpo en L', detail: 'El piso, el techo y los entrepaños van en dos piezas cada uno (tramo largo y tramo corto). Atornilla el lateral del extremo y el de la punta de la L al piso y al techo con 4 tornillos de 4×50 mm por unión, y une los dos tramos del piso y del techo con una platina o listón por debajo.' });
-  } else steps.push({ title: 'Arma la caja', detail: `Une los 2 laterales con el piso y ${top}. Usa 4 tornillos de 4×50 mm por unión (pre-perfora con broca de 3 mm para no reventar el canto).` });
+  } else steps.push({ title: 'Arma la caja', detail: `Los 2 laterales van parados sobre el piso y debajo de ${top} (piso y ${top} van de lado a lado, por fuera). Atornilla desde abajo del piso y desde arriba de ${top} hacia los laterales, con 4 tornillos de 4×50 mm por unión (pre-perfora con broca de 3 mm para no reventar el canto).` });
   if (n('divisor') || n('estante_fijo')) steps.push({ title: 'Divisores y estantes fijos', detail: `Instala ${n('divisor') ? `${n('divisor')} divisor(es)` : ''}${n('divisor') && n('estante_fijo') ? ' y ' : ''}${n('estante_fijo') ? `${n('estante_fijo')} estante(s) fijo(s)` : ''} con 4 tornillos por lado, siguiendo el frente con medidas.` });
   steps.push(m.back === 'sin'
     ? { title: 'Escuadra', detail: 'Mide las dos diagonales de la caja: deben ser iguales. Este mueble no lleva fondo: asegura la escuadra con los travesaños o con escuadras metálicas.' }

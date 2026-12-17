@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, moduleLayout, hardwarePrims, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -21,10 +21,12 @@ test('bajo 2 puertas: piezas y medidas correctas', () => {
   const { parts, hardware, warnings } = buildModule(m, board, back, DEFAULT_SETTINGS);
   const lat = parts.filter((p) => p.role === 'lateral');
   assert.equal(lat.length, 2);
-  assert.equal(lat[0].cut!.length, 870 - 100); // altura sin zócalo
+  assert.equal(lat[0].cut!.length, 870 - 100 - 36); // entre piso y travesaños (igual que los divisores)
   assert.equal(lat[0].cut!.width, 560 - 3); // fondo menos el fondo de 3 mm
   const piso = parts.find((p) => p.role === 'piso')!;
-  assert.equal(piso.cut!.length, 800 - 36);
+  assert.equal(piso.cut!.length, 800); // de lado a lado, por fuera de los laterales
+  assert.ok(piso.cut!.edges.l1 && piso.cut!.edges.a1 && piso.cut!.edges.a2, 'canto al frente y en las puntas');
+  assert.equal(lat[0].pos[1], 100 + 18, 'el lateral se apoya sobre el piso');
   assert.equal(parts.filter((p) => p.role === 'travesano').length, 2);
   const doors = parts.filter((p) => p.role === 'puerta');
   assert.equal(doors.length, 2);
@@ -929,4 +931,36 @@ test('travesaño delantero: del color y veta de los frentes; el cajón interno e
   const cat2: Catalog = { ...catalog, boards: [...catalog.boards, wood] };
   const res = computeProject({ ...newProject('k'), modules: [{ ...m, frontBoardId: wood.id }], grainMode: 'frentes' }, cat2);
   assert.ok(res.cutPieces.find((c) => c.name === 'Travesaño delantero')!.front);
+});
+
+test('laterales entre piso y techo: del mismo alto que los divisores', () => {
+  for (const id of ['closet-colgadero', 'bajo-2p', 'alacena-2p', 'bajo-esquinero-l']) {
+    const m = tpl(id);
+    const { parts } = buildModule(m, board, back, DEFAULT_SETTINGS);
+    const lat = parts.filter((p) => p.role === 'lateral');
+    const piso = parts.filter((p) => p.role === 'piso');
+    for (const l of lat) {
+      assert.ok(piso.some((p) => Math.abs(p.pos[1] + p.size[1] - l.pos[1]) < 0.5), `${id}: lateral sobre el piso`);
+      const div = parts.find((p) => p.role === 'divisor' && p.name === 'Divisor');
+      if (div) assert.equal(l.size[1], div.size[1], `${id}: lateral del alto del divisor`);
+    }
+    // piso de lado a lado
+    assert.ok(Math.min(...piso.map((p) => p.pos[0])) <= 0.5, `${id}: piso desde el borde`);
+  }
+  const lay = moduleLayout({ ...tpl('closet-colgadero') }, board, DEFAULT_SETTINGS)!;
+  assert.ok(lay.columns.length >= 1 && lay.columns[0].sections.length >= 1);
+  const total = lay.columns.reduce((s, c) => s + c.width, 0) + (lay.columns.length + 1) * board.thickness;
+  assert.ok(Math.abs(total - tpl('closet-colgadero').width) < 1, 'las columnas suman el ancho');
+});
+
+test('base: patas niveladoras o losa, con o sin zócalo', () => {
+  const m = tpl('bajo-2p');
+  const legs = buildModule(m, board, back, DEFAULT_SETTINGS);
+  assert.ok(legs.hardware.legs > 0 && legs.parts.some((p) => p.role === 'zocalo'));
+  const losa = buildModule({ ...m, support: 'losa' }, board, back, DEFAULT_SETTINGS);
+  assert.equal(losa.hardware.legs, 0, 'sobre losa no lleva patas');
+  assert.ok(hardwarePrims({ ...m, support: 'losa' }, losa.parts).some((h) => h.prim.name === 'Losa de cemento'));
+  assert.ok(!hardwarePrims({ ...m, support: 'losa' }, losa.parts).some((h) => h.prim.name === 'Pata niveladora'));
+  const noZ = buildModule({ ...m, plinthBoard: false }, board, back, DEFAULT_SETTINGS);
+  assert.ok(!noZ.parts.some((p) => p.role === 'zocalo') && noZ.hardware.legs > 0);
 });

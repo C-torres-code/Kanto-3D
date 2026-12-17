@@ -39,6 +39,8 @@ export function Editor({ projectId }: { projectId: string }) {
   // al abrir una corrediza se cierran las que van por su mismo riel (no pueden quedar una encima de otra)
   const toggleGroup = (gid: string, close: string[] = []) => setOpenIds((ids) => (ids.includes(gid) ? ids.filter((x) => x !== gid && !close.includes(x)) : [...ids.filter((x) => !close.includes(x)), gid]));
   const [dims, setDims] = useState(true);
+  const [moreDims, setMoreDims] = useState(false);
+  const updateModule = useStore((s) => s.updateModule);
   const [ar, setAr] = useState(false);
   const [light, setLight] = useState<LightMode>('dia');
   const [xray, setXray] = useState(false);
@@ -142,6 +144,8 @@ export function Editor({ projectId }: { projectId: string }) {
               openIds={openIds}
               onToggleGroup={toggleGroup}
               showDims={dims && !explode}
+              moreDims={moreDims && !explode}
+              onEditModule={(id, patch) => updateModule(project.id, id, patch)}
               room={project.room}
               countertop={project.countertopColor}
               light={light}
@@ -152,7 +156,8 @@ export function Editor({ projectId }: { projectId: string }) {
           {selectedId && !open && <div className="viewer-hint small">Toca una puerta o un cajón del mueble para abrirla</div>}
           <div className="toolbar">
             <button className={`chip ${open || openIds.length ? 'on' : ''}`} onClick={() => { if (open || openIds.length) { setOpen(false); setOpenIds([]); } else setOpen(true); }} title="Con un mueble seleccionado, toca una puerta o un cajón para abrir solo esa">{open || openIds.length ? 'Cerrar' : 'Abrir'} puertas</button>
-            <button className={`chip ${dims ? 'on' : ''}`} onClick={() => setDims(!dims)}>Medidas</button>
+            <button className={`chip ${dims ? 'on' : ''}`} onClick={() => setDims(!dims)} title="Doble clic en una medida para cambiarla">Medidas</button>
+            <button className={`chip ${moreDims ? 'on' : ''}`} onClick={() => setMoreDims(!moreDims)} title="Ancho de cada columna y alto de cada parte (por dentro). Doble clic para cambiarlas">Medidas internas</button>
             <button className={`chip ${xray ? 'on' : ''}`} onClick={() => setXray(!xray)} title="Ver por dentro">Rayos X</button>
             <button className={`chip ${explode ? 'on' : ''}`} onClick={() => setExplode(!explode)} title="Separar las piezas">Despiezar</button>
             <div className="seg">
@@ -169,6 +174,7 @@ export function Editor({ projectId }: { projectId: string }) {
               <div className="stat"><span>Piezas</span><b className="mono">{result.pieceCount}</b></div>
               <div className="stat"><span>Hojas</span><b className="mono">{boardSheets}</b></div>
               <div className="stat"><span>Cubrecanto</span><b className="mono">{result.edgeMeters} m</b></div>
+              <div className="stat" title="Suma del ancho de todos los muebles (bajos, alacenas y torres; sin electrodomésticos). En un esquinero en L cuenta también el tramo que dobla."><span>Metros lineales</span><b className="mono">{result.finishes.linearMeters} m</b></div>
               {errors > 0 && <div className="stat" style={{ color: 'var(--err)' }}><span>Revisar</span><b>{errors} error{errors > 1 ? 'es' : ''}</b></div>}
             </div>
           )}

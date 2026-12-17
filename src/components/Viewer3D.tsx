@@ -1,8 +1,8 @@
 import { ContactShadows, Edges, Html, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
+import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, moduleLayout, DEFAULT_SETTINGS, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
 import { marbleTexture, woodTexture } from '../lib/woodTexture';
 import { useStore } from '../store';
 
@@ -22,6 +22,10 @@ export interface ViewerProps {
   onToggleGroup?: (groupId: string, closeIds?: string[]) => void;
   toggleWithoutSelect?: boolean;
   showDims: boolean;
+  /** medidas de cada columna y de cada parte de la columna */
+  moreDims?: boolean;
+  /** doble clic en una medida: se edita ahí mismo */
+  onEditModule?: (moduleId: string, patch: Partial<CabinetModule>) => void;
   room?: Room;
   countertop?: string;
   light?: LightMode;
@@ -117,6 +121,8 @@ export default function Viewer3D(props: ViewerProps) {
             onToggleGroup={props.onToggleGroup}
             toggleWithoutSelect={!!props.toggleWithoutSelect}
             showDims={props.showDims}
+            moreDims={!!props.moreDims}
+            onEdit={props.onEditModule ? (patch) => props.onEditModule!(m.id, patch) : undefined}
             onSelect={props.onSelect}
             countertop={ct}
             ledIntensity={L.led}
@@ -191,12 +197,12 @@ function materialFor(b: Board | BackBoard, isBack: boolean): Mat {
 }
 
 interface ModuleMeshProps {
-  m: CabinetModule; parts: Part[]; board: Board; front: Board; back: BackBoard; selected: boolean; open: boolean; showDims: boolean;
+  m: CabinetModule; parts: Part[]; board: Board; front: Board; back: BackBoard; selected: boolean; open: boolean; showDims: boolean; moreDims: boolean; onEdit?: (patch: Partial<CabinetModule>) => void;
   openIds?: string[]; onToggleGroup?: (groupId: string, closeIds?: string[]) => void; toggleWithoutSelect: boolean;
   onSelect: (id: string) => void; countertop: ReturnType<typeof findCountertop>; ledIntensity: number; xray: boolean; explode: boolean;
 }
 
-function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onToggleGroup, toggleWithoutSelect, showDims, onSelect, countertop, ledIntensity, xray, explode }: ModuleMeshProps) {
+function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onToggleGroup, toggleWithoutSelect, showDims, moreDims, onEdit, onSelect, countertop, ledIntensity, xray, explode }: ModuleMeshProps) {
   const groups = useMemo(() => {
     const fixed: Part[] = [];
     const moving = new Map<string, Part[]>();
@@ -214,6 +220,7 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
     return { fixed, moving: all.filter((ps) => !ps[0].group!.parent), children };
   }, [parts]);
   const canToggle = !!onToggleGroup && (selected || toggleWithoutSelect);
+  const layout = useMemo(() => (moreDims ? moduleLayout(m, board, DEFAULT_SETTINGS) : null), [moreDims, m, board]);
   // corredizas: al abrir todas, las hojas corren hasta la mitad (quedan a la vista los dos lados);
   // la del centro (si son impares) corre completa detrás de una de los lados.
   // Al abrir una sola, las demás hojas del mueble se cierran (con corredizas se abre un lado a la vez).
@@ -266,17 +273,23 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
       {!explode && hardware.fixed.map((d, i) => <PrimMesh key={`hw${i}`} prim={d} xray={xray} />)}
       {showDims && (
         <>
-          <Html position={[m.width / 2, m.height + 40, m.depth]} center zIndexRange={[10, 0]}>
-            <div className={`dimtag ${selected ? 'sel' : ''}`}>{m.width}</div>
-          </Html>
-          <Html position={[m.width + 40, m.height / 2, m.depth]} center zIndexRange={[10, 0]}>
-            <div className={`dimtag ${selected ? 'sel' : ''}`}>{m.height}</div>
-          </Html>
+          <DimTag at={[m.width / 2, m.height + 40, m.depth]} value={m.width} selected={selected} title="Ancho" onSave={onEdit && ((v) => onEdit({ width: v }))} />
+          <DimTag at={[m.width + 40, m.height / 2, m.depth]} value={m.height} selected={selected} title="Alto" onSave={onEdit && ((v) => onEdit({ height: v }))} />
           {m.corner && (
-            <Html position={[m.corner.side === 'right' ? m.width - m.depth / 2 : m.depth / 2, m.height + 40, m.corner.length]} center zIndexRange={[10, 0]}>
-              <div className={`dimtag ${selected ? 'sel' : ''}`}>{m.corner.length}</div>
-            </Html>
+            <DimTag at={[m.corner.side === 'right' ? m.width - m.depth / 2 : m.depth / 2, m.height + 40, m.corner.length]} value={m.corner.length} selected={selected} title="Largo en la otra pared" onSave={onEdit && ((v) => onEdit({ corner: { ...m.corner!, length: v } }))} />
           )}
+        </>
+      )}
+      {moreDims && layout && (
+        <>
+          {layout.columns.length > 1 && layout.columns.map((c, i) => (
+            <DimTag key={`c${i}`} at={[c.x0 + c.width / 2, Math.max(m.plinth, 0) + 30, m.depth + 25]} value={Math.round(c.width)} selected={selected} small title={`Ancho de la columna ${i + 1} (por dentro)`}
+              onSave={onEdit && ((v) => onEdit({ columns: setFixed(m.columns, i, v, (col, w) => ({ ...col, width: w }), (col) => col.width === 'auto') }))} />
+          ))}
+          {layout.columns.map((c, i) => c.sections.length > 1 && c.sections.map((sct, j) => (
+            <DimTag key={`s${i}-${j}`} at={[c.x0 + Math.min(70, c.width / 3), sct.y0 + sct.height / 2, m.depth + 25]} value={Math.round(sct.height)} selected={selected} small title={`Alto de la parte ${j + 1} de la columna ${i + 1} (por dentro)`}
+              onSave={onEdit && ((v) => onEdit({ columns: m.columns.map((col, ci) => (ci === i ? { ...col, sections: setFixed(col.sections, j, v, (x, h) => ({ ...x, height: h }), (x) => x.height === 'auto') } : col)) }))} />
+          )))}
         </>
       )}
     </group>
@@ -387,5 +400,37 @@ function MovingGroup({ parts, mats, open, slideFactor = 1, selected, depth, xray
         ))}
       </group>
     </group>
+  );
+}
+
+/** Fija la medida de un elemento y deja al menos otro en automático, para que el total no cambie */
+function setFixed<T>(list: T[], i: number, v: number, setV: (x: T, v: number | 'auto') => T, isAuto: (x: T) => boolean): T[] {
+  const out = list.map((x, k) => (k === i ? setV(x, v) : x));
+  if (!out.some((x, k) => k !== i && isAuto(x))) {
+    const other = i === out.length - 1 ? out.length - 2 : out.length - 1;
+    if (other >= 0) out[other] = setV(out[other], 'auto');
+  }
+  return out;
+}
+
+/** Etiqueta de medida; con doble clic se convierte en un campo para escribir la medida nueva */
+function DimTag({ at, value, selected, small, title, onSave }: { at: [number, number, number]; value: number; selected: boolean; small?: boolean; title?: string; onSave?: (v: number) => void }) {
+  const [edit, setEdit] = useState(false);
+  const [txt, setTxt] = useState(String(value));
+  const commit = () => {
+    const v = Math.round(Number(txt.replace(',', '.')));
+    setEdit(false);
+    if (onSave && Number.isFinite(v) && v > 0 && v !== value) onSave(v);
+  };
+  return (
+    <Html position={at} center zIndexRange={[20, 0]}>
+      {edit ? (
+        <input className="dimedit" autoFocus inputMode="numeric" value={txt} onChange={(e) => setTxt(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEdit(false); e.stopPropagation(); }} onPointerDown={(e) => e.stopPropagation()} />
+      ) : (
+        <div className={`dimtag ${selected ? 'sel' : ''} ${small ? 'small-dim' : ''} ${onSave ? 'editable' : ''}`} title={onSave ? `${title ?? 'Medida'}: doble clic para cambiarla` : title}
+          onDoubleClick={onSave ? (e) => { e.stopPropagation(); setTxt(String(value)); setEdit(true); } : undefined}>{value}</div>
+      )}
+    </Html>
   );
 }

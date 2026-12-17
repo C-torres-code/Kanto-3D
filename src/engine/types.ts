@@ -136,6 +136,10 @@ export interface CabinetModule {
   corner?: { side: 'left' | 'right'; length: number };
   /** Esquinero en L: hacia dónde abren juntas las dos puertas (lado largo o lado de la punta) */
   cornerOpen?: 'largo' | 'punta';
+  /** muebles de piso: sobre patas niveladoras (por defecto) o sobre una losa de cemento */
+  support?: 'patas' | 'losa';
+  /** lleva zócalo (la tapa del frente de la base); por defecto sí */
+  plinthBoard?: boolean;
   /** lado de las bisagras de las puertas sencillas (por defecto a la izquierda) */
   hingeSide?: 'left' | 'right';
   /** corredizas impares: hacia dónde corre la hoja del centro */

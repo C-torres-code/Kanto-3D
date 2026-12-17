@@ -153,20 +153,22 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
 
   // piezas horizontales largas: si no caben en la hoja se parten en los divisores
   const maxLen = Math.max(board.sheetLength, board.sheetWidth) - 2 * settings.trim;
+  // Piso, techo y travesaños de arriba van de lado a lado (por fuera de los laterales):
+  // sus puntas se ven por los costados y llevan canto.
   const horizontal = (role: PartRole, name: string, y: number, z: number, depth: number, edges: Edges) => {
-    for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) {
-      add(role, name, [b - a, t, depth], [a, y, z], 'board', { length: b - a, width: depth, edges });
+    for (const [a, b] of splitSpan(0, W, joints, maxLen)) {
+      add(role, name, [b - a, t, depth], [a, y, z], 'board', { length: b - a, width: depth, edges: { ...edges, a1: edges.a1 || a <= 0.5, a2: edges.a2 || b >= W - 0.5 } });
     }
   };
 
-  // Estructura
-  add('lateral', 'Lateral', [t, Hc, Dc], [0, yb, bt], 'board', { length: Hc, width: Dc, edges: E(true) });
-  add('lateral', 'Lateral', [t, Hc, Dc], [W - t, yb, bt], 'board', { length: Hc, width: Dc, edges: E(true) });
+  // Estructura: los laterales van entre el piso y el techo, del mismo alto que los divisores
+  add('lateral', 'Lateral', [t, Hi, Dc], [0, y0, bt], 'board', { length: Hi, width: Dc, edges: E(true) });
+  add('lateral', 'Lateral', [t, Hi, Dc], [W - t, y0, bt], 'board', { length: Hi, width: Dc, edges: E(true) });
   horizontal('piso', 'Piso', yb, bt, Dc, E(true));
   if (m.kind === 'bajo') {
     const tw = Math.min(TRAVESANO, Dc / 2);
     horizontal('travesano', 'Travesaño', H - t, D - tw, tw, E(true));
-    horizontal('travesano', 'Travesaño', H - t, bt, tw, E());
+    horizontal('travesano', 'Travesaño', H - t, bt, tw, { l1: false, l2: false, a1: false, a2: false });
   } else {
     horizontal('techo', 'Techo', H - t, bt, Dc, E(true));
   }
@@ -177,7 +179,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
       add('travesano_frontal', 'Travesaño delantero', [b - a, rh, t], [a, H - t - rh, D - t], 'front', { length: b - a, width: rh, edges: E(true) }); // se ve: del color y veta de los frentes
     }
   }
-  if (p > 0) {
+  if (p > 0 && m.plinthBoard !== false) {
     for (const [a, b] of splitSpan(0, W, joints, maxLen)) add('zocalo', 'Zócalo', [b - a, p, t], [a, 0, Math.max(bt, D - 50 - t)], 'board', { length: b - a, width: p, edges: E() });
   }
   if (hasBack) {
@@ -427,7 +429,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   const count = (role: PartRole) => parts.filter((x) => x.role === role).length;
   hw.screws += (count('piso') + count('techo') + count('travesano') + count('divisor') + count('estante_fijo') + count('travesano_trasero') + count('travesano_frontal')) * 8
     + count('zocalo') * 4 + count('tapa_ciega') * 4 + count('relleno') * 4 + hw.hinges * 4 + hw.gasPistons * 4 + hw.handles * 2 + hw.slidePairs * 20 + count('tubo') * 4 + hw.slidingDoors * 8;
-  if (p > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet')) hw.legs += W > 1000 ? 6 : 4;
+  if (p > 0 && onLegs(m)) hw.legs += W > 1000 ? 6 : 4;
 
   return { parts, hardware: hw, warnings };
 }
@@ -504,11 +506,12 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
   };
 
   // Cuerpo
-  add('lateral', 'Lateral', [t, Hc, D - bt], [0, yb, bt], 'board', { length: Hc, width: D - bt, edges: E(true) });
-  add('lateral', 'Lateral (punta de la L)', [D - bt, Hc, t], [X, yb, L - t], 'board', { length: Hc, width: D - bt, edges: E(true) }, true);
+  // laterales entre piso y techo; piso y techo en L llegan hasta los bordes de afuera
+  add('lateral', 'Lateral', [t, Hi, D - bt], [0, y0, bt], 'board', { length: Hi, width: D - bt, edges: E(true) });
+  add('lateral', 'Lateral (punta de la L)', [D - bt, Hi, t], [X, y0, L - t], 'board', { length: Hi, width: D - bt, edges: E(true) }, true);
   for (const [role, name, y] of [['piso', 'Piso', yb], ['techo', 'Techo', H - t]] as const) {
-    add(role, `${name} en L (tramo largo)`, [W - bt - t, t, D - bt], [t, y, bt], 'board', { length: W - bt - t, width: D - bt, edges: E(true) });
-    add(role, `${name} en L (tramo corto)`, [D - bt, t, L - t - D], [X, y, D], 'board', { length: L - t - D, width: D - bt, edges: E(true) }, true);
+    add(role, `${name} en L (tramo largo)`, [W - bt, t, D - bt], [0, y, bt], 'board', { length: W - bt, width: D - bt, edges: { l1: true, l2: false, a1: true, a2: false } });
+    add(role, `${name} en L (tramo corto)`, [D - bt, t, L - D], [X, y, D], 'board', { length: L - D, width: D - bt, edges: { l1: true, l2: false, a1: false, a2: true } }, true);
   }
   const railH = hasFrontRail(m) && topGap > 0 ? Math.max(40, topGap) : 0;
   // Travesaño delantero arriba (con mesón)
@@ -518,7 +521,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     add('travesano_frontal', 'Travesaño delantero', [t, rh, L - t - D], [X, H - t - rh, D], 'front', { length: L - t - D, width: rh, edges: E(true) }, true);
   }
   // Zócalo en las dos caras
-  if (p > 0) {
+  if (p > 0 && m.plinthBoard !== false) {
     const zf = Math.max(bt, D - 50 - t);
     const xf = X + 50;
     add('zocalo', 'Zócalo', [xf + t, p, t], [0, 0, zf], 'board', { length: xf + t, width: p, edges: E() });
@@ -586,7 +589,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
 
   const count = (role: PartRole) => parts.filter((x) => x.role === role).length;
   hw.screws += (count('piso') + count('techo') + count('travesano_frontal')) * 8 + count('zocalo') * 4 + (hw.hinges + hw.cornerHinges) * 4 + hw.handles * 2;
-  if (p > 0) hw.legs += 6;
+  if (p > 0 && onLegs(m)) hw.legs += 6;
   return { parts, hardware: hw, warnings };
 }
 
@@ -596,4 +599,37 @@ export function innerDrawerSpacer(m: CabinetModule): number {
   if (typeof m.drawerSpacer === 'number') return Math.max(0, m.drawerSpacer);
   if ((m.sliding ?? 0) > 0) return 60;
   return m.kind === 'closet' ? 45 : 0;
+}
+
+/** Dónde queda cada columna y cada parte de un mueble (para mostrar y editar sus medidas) */
+export interface ModuleLayout {
+  columns: { x0: number; width: number; sections: { y0: number; height: number }[] }[];
+}
+export function moduleLayout(m: CabinetModule, board: Board, settings: Settings): ModuleLayout | null {
+  if (m.kind === 'electro' || m.corner) return null;
+  const t = board.thickness;
+  const yb = Math.max(0, m.plinth);
+  const Hi = m.height - yb - 2 * t;
+  const Wi = m.width - 2 * t;
+  if (Wi <= 0 || Hi <= 0) return null;
+  const cols = m.columns.length ? m.columns : [{ id: 'c', width: 'auto' as const, sections: [] }];
+  const widths = distribute(cols.map((c) => c.width), Wi - (cols.length - 1) * t);
+  let x = t;
+  void settings;
+  return {
+    columns: cols.map((c, i) => {
+      const ns = c.sections.length;
+      const hs = ns ? distribute(c.sections.map((s) => s.height), Hi - (ns - 1) * t) : [];
+      let y = yb + t;
+      const sections = hs.map((h) => { const r = { y0: y, height: h }; y += h + t; return r; });
+      const col = { x0: x, width: widths[i], sections };
+      x += widths[i] + t;
+      return col;
+    }),
+  };
+}
+
+/** El mueble va sobre patas niveladoras (no sobre losa de cemento) */
+export function onLegs(m: CabinetModule): boolean {
+  return Math.max(0, m.plinth) > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet') && (m.support ?? 'patas') === 'patas';
 }

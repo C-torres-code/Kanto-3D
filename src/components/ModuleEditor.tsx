@@ -89,11 +89,22 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
         </div>
       )}
       <div className="grid3">
-        <NumField label="Zócalo" value={m.plinth} min={0} max={200} onChange={(v) => set({ plinth: v as number })} />
+        <NumField label="Altura de la base" value={m.plinth} min={0} max={200} onChange={(v) => set({ plinth: v as number })} />
         <NumField label="Posición X" value={m.position.x} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, x: v as number } })} />
         <NumField label="Altura del piso" value={m.position.y} min={0} max={3000} onChange={(v) => set({ position: { ...m.position, y: v as number } })} />
         <NumField label="Posición Z" value={m.position.z} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, z: v as number } })} />
       </div>
+      {m.plinth > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet') && (
+        <div className="grid2">
+          <label className="field"><span>Va sobre</span>
+            <select className="input" value={m.support ?? 'patas'} onChange={(e) => set({ support: e.target.value as CabinetModule['support'] })}>
+              <option value="patas">Patas niveladoras</option>
+              <option value="losa">Losa de cemento</option>
+            </select>
+          </label>
+          <label className="check" style={{ alignSelf: 'end', paddingBottom: 10 }}><input type="checkbox" checked={m.plinthBoard !== false} onChange={(e) => set({ plinthBoard: e.target.checked })} /> Con zócalo al frente</label>
+        </div>
+      )}
       <div className="grid2">
         <label className="field"><span>Giro</span>
           <select className="input" value={m.position.rotY} onChange={(e) => set({ position: { ...m.position, rotY: Number(e.target.value) } })}>

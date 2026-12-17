@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { COUNTERTOPS, SAME_BOARD_BACK, generateCloset, generateKitchen, type HandleStyle, type KitchenOptions, type LayoutResult, type RoomShape } from '../engine';
+import { COUNTERTOPS, SAME_BOARD_BACK, generateCloset, generateKitchen, type CabinetModule, type HandleStyle, type KitchenOptions, type LayoutResult, type RoomShape } from '../engine';
 import { useStore } from '../store';
 import { NumField } from './fields';
 import { IsoPreview } from './IsoPreview';
@@ -26,9 +26,24 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
   const [c, setC] = useState({ length: 2400, height: 2400, depth: 600, doors: 'batientes' as 'batientes' | 'abierto' | 'corredizas', slidingMount: 'externa' as 'externa' | 'interna', slidingCenter: 'derecha' as 'derecha' | 'izquierda', drawers: true, handle: 'barra' as HandleStyle, boardId: boards[0].id, frontBoardId: undefined as string | undefined });
 
   const [backId, setBackId] = useState(backs[0]?.id ?? '');
+  const [support, setSupport] = useState<'patas' | 'losa'>('patas');
+  const [plinthBoard, setPlinthBoard] = useState(true);
   const result = useMemo<LayoutResult>(() => {
-    return type === 'cocina' ? generateKitchen({ ...k, backId }) : generateCloset({ ...c, backId });
-  }, [type, k, c, backId]);
+    const r = type === 'cocina' ? generateKitchen({ ...k, backId }) : generateCloset({ ...c, backId });
+    // base de los muebles de piso: patas niveladoras o losa, con o sin zócalo
+    const floor = (m: CabinetModule) => m.position.y < 10 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet');
+    return { ...r, modules: r.modules.map((m) => (floor(m) ? { ...m, support, plinthBoard } : m)) };
+  }, [type, k, c, backId, support, plinthBoard]);
+  const baseSelect = (
+    <div className="grid2">
+      <label className="field"><span>Los muebles de piso van sobre</span>
+        <select className="input" value={support} onChange={(e) => setSupport(e.target.value as 'patas' | 'losa')}>
+          <option value="patas">Patas niveladoras</option><option value="losa">Losa de cemento</option>
+        </select>
+      </label>
+      <label className="check" style={{ alignSelf: 'end', paddingBottom: 10 }}><input type="checkbox" checked={plinthBoard} onChange={(e) => setPlinthBoard(e.target.checked)} /> Con zócalo al frente</label>
+    </div>
+  );
   const thick = (id: string) => boards.find((b) => b.id === id)?.thickness ?? 18;
   const backSelect = (bodyId: string) => (
     <label className="field"><span>Fondo (trasero)</span>
@@ -111,6 +126,7 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
                 <select className="input" value={countertop} onChange={(e) => setCountertop(e.target.value)}>{COUNTERTOPS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
               </label>
               {backSelect(k.boardId)}
+              {baseSelect}
             </div>
           </>
         ) : (
@@ -146,6 +162,7 @@ export function Generator({ onApply }: { onApply: (r: LayoutResult & { counterto
               <label className="field"><span>Cuerpo</span>{colorSelect(c.boardId, (v) => setCc({ boardId: v ?? boards[0].id }))}</label>
               <label className="field"><span>Puertas y frentes</span>{colorSelect(c.frontBoardId, (v) => setCc({ frontBoardId: v }), true)}</label>
               {backSelect(c.boardId)}
+              {baseSelect}
             </div>
           </>
         )}

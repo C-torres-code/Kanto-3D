@@ -217,15 +217,31 @@ export function hardwarePrims(m: CabinetModule, parts: Part[]): { prim: Prim; gr
     }
   }
 
-  // patas niveladoras detrás del zócalo
+  // base del mueble: patas niveladoras (detrás del zócalo) o losa de cemento
   if (m.plinth > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet')) {
-    const xs = m.width > 1000 ? [60, m.width / 2 - 20, m.width - 100] : [60, m.width - 100];
-    for (const lx of xs) for (const lz of [60, m.depth - 130]) {
-      hw({ name: 'Pata niveladora', size: [40, m.plinth, 40], pos: [lx, 0, lz], color: '#2b2b2b', shape: 'cyl' });
-    }
-    if (m.corner && m.corner.length > m.depth + 200) {
-      const x0 = m.corner.side === 'right' ? m.width - m.depth : 0;
-      for (const lx of [x0 + 100, x0 + m.depth - 100]) hw({ name: 'Pata niveladora', size: [40, m.plinth, 40], pos: [lx, 0, m.corner.length - 100], color: '#2b2b2b', shape: 'cyl' });
+    const P = m.plinth;
+    const legAt = (lx: number, lz: number) => {
+      // pata niveladora: platina arriba, cuerpo, tornillo y pie redondo
+      hw({ name: 'Pata niveladora', size: [56, 5, 56], pos: [lx - 8, P - 5, lz - 8], color: '#2b2b2b' });
+      hw({ name: 'Pata niveladora', size: [34, Math.max(10, P * 0.55), 34], pos: [lx + 3, P - 5 - Math.max(10, P * 0.55), lz + 3], color: '#2b2b2b', shape: 'cyl' });
+      hw({ name: 'Pata niveladora', size: [12, Math.max(4, P * 0.45 - 10), 12], pos: [lx + 14, 8, lz + 14], color: ZINC, metal: true, shape: 'cyl' });
+      hw({ name: 'Pata niveladora', size: [48, 8, 48], pos: [lx - 4, 0, lz - 4], color: '#2b2b2b', shape: 'cyl' });
+    };
+    const zf = m.depth - 50; // la losa queda retirada como el zócalo
+    if ((m.support ?? 'patas') === 'losa') {
+      // losa de cemento: la hace el maestro de obra; se dibuja para ver cómo queda (no entra en el despiece)
+      out.push({ prim: { name: 'Losa de cemento', size: [m.width, P, zf], pos: [0, 0, 0], color: '#b8b4ac' } });
+      if (m.corner && m.corner.length > m.depth) {
+        const x0 = m.corner.side === 'right' ? m.width - m.depth : 0;
+        out.push({ prim: { name: 'Losa de cemento', size: [m.depth - 50, P, m.corner.length - zf], pos: [m.corner.side === 'right' ? x0 + 50 : x0, 0, zf], color: '#b8b4ac' } });
+      }
+    } else {
+      const xs = m.width > 1000 ? [60, m.width / 2 - 20, m.width - 100] : [60, m.width - 100];
+      for (const lx of xs) for (const lz of [60, m.depth - 130]) legAt(lx, lz);
+      if (m.corner && m.corner.length > m.depth + 200) {
+        const x0 = m.corner.side === 'right' ? m.width - m.depth : 0;
+        for (const lx of [x0 + 100, x0 + m.depth - 100]) legAt(lx, m.corner.length - 100);
+      }
     }
   }
   return out;
