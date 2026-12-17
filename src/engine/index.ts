@@ -11,3 +11,4 @@ export * from './assembly';
 export * from './ai-spec';
 export * from './designer';
 export * from './sketch';
+export * from './kitchen-sketch';

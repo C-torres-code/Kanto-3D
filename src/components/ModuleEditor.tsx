@@ -259,7 +259,24 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
                     </label>
                   )}
                   {s.kind === 'puertas' && <label className="check"><input type="checkbox" checked={!!s.glass} onChange={(e) => setSec(i, j, { ...s, glass: e.target.checked })} /> Vidrio</label>}
-                  {s.kind === 'cajones' && <label className="check"><input type="checkbox" checked={!!s.inner} onChange={(e) => setSec(i, j, { ...s, inner: e.target.checked })} /> Bandeja interna (cajón dentro del cajón)</label>}
+                  {s.kind === 'cajones' && <label className="check"><input type="checkbox" checked={!!s.inner} onChange={(e) => setSec(i, j, { ...s, inner: e.target.checked, innerAt: undefined })} /> Bandeja interna (cajón dentro del cajón){s.count > 1 ? ' en todos' : ''}</label>}
+                  {s.kind === 'cajones' && s.count > 1 && (
+                    <div className="row wrap small" style={{ gap: 6 }}>
+                      <span className="muted">O solo en:</span>
+                      {Array.from({ length: s.count }, (_, k) => {
+                        const on = !!s.inner && (!s.innerAt || s.innerAt.includes(k));
+                        return (
+                          <label key={k} className="check">
+                            <input type="checkbox" checked={on} onChange={(e) => {
+                              const cur = s.inner ? (s.innerAt ?? Array.from({ length: s.count }, (_, x) => x)) : [];
+                              const next = (e.target.checked ? [...cur, k] : cur.filter((x) => x !== k)).filter((x) => x < s.count).sort((a, b) => a - b);
+                              setSec(i, j, { ...s, inner: next.length > 0, innerAt: next.length === s.count || next.length === 0 ? undefined : next });
+                            }} /> Cajón {k + 1}{k === 0 ? ' (abajo)' : k === s.count - 1 ? ' (arriba)' : ''}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

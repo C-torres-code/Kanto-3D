@@ -2,6 +2,8 @@
 // propone de 2 a 4 opciones de muebles. Cada opción es una "ficha" que el motor
 // convierte en muebles fabricables (buildFromSpec).
 import { parseDescription, refineSpec, type CustomModule, type CustomPart, type DesignSpec } from './ai-spec';
+import type { KitchenSketch, KFront } from './kitchen-sketch';
+import { UP_Y } from './layout';
 import type { SketchGrid } from './sketch';
 import type { Board } from './types';
 
@@ -159,10 +161,121 @@ export function measuresFromNotes(raw: string): { width?: number; height?: numbe
   return { width, height, depth };
 }
 
-export function sketchOptions(grid: SketchGrid | null, hints: SketchHints, boards: Board[]): { options: DesignOption[]; notice?: string } {
+/** ¿El dibujo es una cocina (alacenas arriba, bajos abajo y salpicadero en el medio)? */
+export function looksLikeKitchen(k: KitchenSketch | null | undefined): boolean {
+  if (!k || !k.base || !k.upper) return false;
+  return k.gap > 0.08 && (k.fridge !== null || (k.base.fronts.length >= 2 && k.upper.fronts.length >= 2));
+}
+
+/** Cocina leída del boceto → de 2 a 4 opciones con los mismos frentes del dibujo */
+export function kitchenSketchOptions(k: KitchenSketch, hints: SketchHints, boards: Board[]): { options: DesignOption[]; notice?: string } {
+  const notes = (hints.notes ?? '').toLowerCase();
+  const supuestos: string[] = [];
+  const FRIDGE = 700;
+  const fridge = k.fridge;
+  const base = k.base!;
+  const upper = k.upper;
+  // ancho: el escrito manda; si no, cada frente del dibujo como un mueble de unos 45 cm
+  let W = hints.width;
+  if (!W) {
+    W = Math.round(Math.max(900, base.fronts.length * 450) + (fridge ? FRIDGE : 0));
+    supuestos.push(`No escribiste el ancho: supuse ${(W / 1000).toFixed(2)} m. Escríbelo (por ejemplo "1,78 de ancho") para que salga exacto.`);
+  } else supuestos.push(`Ancho total de ${(W / 1000).toFixed(2)} m${fridge ? ', con la nevera incluida' : ''}.`);
+  const runW = Math.max(600, W - (fridge ? FRIDGE : 0));
+  const scale = runW / base.px; // mm por píxel en el frente de los bajos
+  // alacena corta en la punta de la nevera: va encima de ella, con su mismo ancho
+  const overFridge = !!(fridge && upper && upper.fronts.length > 1 && upper.fronts[fridge.side === 'right' ? upper.fronts.length - 1 : 0].short);
+  const upperW = upper ? (overFridge ? W : Math.min(runW, Math.round(upper.px * scale))) : 0;
+  const upperH = 720;
+  const baseX0 = fridge?.side === 'left' ? FRIDGE : 0;
+  const upperX0 = fridge?.side === 'left' && !overFridge ? FRIDGE : 0;
+  supuestos.push('Bajos de 87 cm con mesón, alacenas a 1,45 m del piso. Las medidas de cada frente salen de la proporción del dibujo: revísalas.');
+  if (fridge) supuestos.push(`Nevera de 70 cm a la ${fridge.side === 'right' ? 'derecha' : 'izquierda'}.`);
+
+  // ancho de cada frente en mm, redondeado a 5 mm y cuadrado para que sumen el total
+  const widths = (fronts: KFront[], total: number) => {
+    const ws = fronts.map((f) => Math.max(150, Math.round(((f.x1 - f.x0) * total) / 5) * 5));
+    ws[ws.length - 1] += total - ws.reduce((a, b) => a + b, 0);
+    return ws;
+  };
+  const bw = widths(base.fronts, runW);
+  let uw: number[] = [];
+  if (upper && overFridge) {
+    const fi = fridge!.side === 'right' ? upper.fronts.length - 1 : 0;
+    const rest = upper.fronts.filter((_, i) => i !== fi);
+    const span = rest.reduce((t, f) => t + (f.x1 - f.x0), 0);
+    const rw = widths(rest.map((f) => ({ ...f, x0: 0, x1: (f.x1 - f.x0) / span })), runW);
+    uw = fi === 0 ? [FRIDGE, ...rw] : [...rw, FRIDGE];
+  } else if (upper) uw = widths(upper.fronts, upperW);
+  // lavaplatos en el frente de puertas más ancho; estufa en el siguiente más ancho
+  const doorIdx = base.fronts.map((f, i) => ({ i, w: bw[i], door: !f.cells.some((c) => c.kind === 'cajon') })).filter((x) => x.door && x.w >= 300).sort((a, b) => b.w - a.w);
+  const sinkI = /sin lavaplatos/.test(notes) ? -1 : doorIdx[0]?.i ?? -1;
+  const cookI = /sin estufa/.test(notes) ? -1 : doorIdx[1]?.i ?? -1;
+  if (sinkI >= 0) supuestos.push('Lavaplatos y estufa en los muebles de puertas más anchos: cámbialos en el editor si van en otro lado.');
+
+  type Variant = { cajonera?: boolean; vidrio?: boolean; sinTiradores?: boolean };
+  const partsFor = (f: KFront, w: number, v: Variant, isBase: boolean, i: number): CustomPart[] => {
+    if (isBase && v.cajonera && i !== sinkI && i !== cookI && !f.cells.some((c) => c.kind === 'cajon') && w >= 350) return [{ tipo: 'cajones', cantidad: 3 }];
+    // divisiones muy bajas (menos del 15 %) son trazos sueltos: se juntan con la de al lado
+    const cells: KFront['cells'] = [];
+    for (const c of f.cells) {
+      const last = cells[cells.length - 1];
+      if (last && c.kind !== 'cajon' && last.kind !== 'cajon' && (c.h < 0.15 || last.h < 0.15)) { last.h += c.h; if (c.h > last.h - c.h) last.kind = c.kind; }
+      else cells.push({ ...c });
+    }
+    const out: CustomPart[] = [];
+    cells.forEach((c, ci) => {
+      const prev = out[out.length - 1];
+      const alto = ci === cells.length - 1 ? undefined : Math.round(c.h * (isBase ? 720 : upperH));
+      if (c.kind === 'cajon') {
+        if (prev?.tipo === 'cajones') { prev.cantidad = (prev.cantidad ?? 1) + 1; if (prev.alto && alto) prev.alto += alto; else prev.alto = undefined; return; }
+        out.push({ tipo: 'cajones', cantidad: 1, alto });
+      } else if (c.kind === 'abierto') out.push({ tipo: 'estantes', cantidad: c.h * upperH > 350 ? 1 : 0, alto });
+      else out.push({ tipo: 'puertas', cantidad: w > 600 ? 2 : 1, alto, vidrio: !isBase && v.vidrio ? true : undefined, estantes: isBase ? 1 : undefined });
+    });
+    return out;
+  };
+  const modulesFor = (v: Variant): CustomModule[] => {
+    const mods: CustomModule[] = [];
+    let x = baseX0;
+    base.fronts.forEach((f, i) => {
+      mods.push({ nombre: i === sinkI ? 'Bajo lavaplatos' : i === cookI ? 'Bajo estufa' : f.cells.every((c) => c.kind === 'cajon') ? 'Cajonera' : 'Bajo', tipo: 'bajo', ancho: bw[i], alto: 870, fondo: 560, meson: true, lavaplatos: i === sinkI || undefined, estufa: i === cookI || undefined, posX: x, columnas: [{ partes: partsFor(f, bw[i], v, true, i) }] });
+      x += bw[i];
+    });
+    if (upper) {
+      let ux = upperX0;
+      upper.fronts.forEach((f, i) => {
+        const shortH = Math.min(450, Math.round(upperH * 0.5 / 10) * 10);
+        mods.push(f.short
+          ? { nombre: 'Alacena sobre nevera', tipo: 'alto', ancho: uw[i], alto: shortH, fondo: 330, alturaPiso: UP_Y + upperH - shortH, posX: ux, columnas: [{ partes: [{ tipo: 'puertas', cantidad: 1, apertura: 'arriba' }] }] }
+          : { nombre: 'Alacena', tipo: 'alto', ancho: uw[i], alto: upperH, fondo: 330, alturaPiso: UP_Y, posX: ux, columnas: [{ partes: partsFor(f, uw[i], v, false, i) }] });
+        ux += uw[i];
+      });
+    }
+    if (fridge) mods.push({ nombre: 'Nevera', tipo: 'nevera', ancho: FRIDGE, alto: 1800, fondo: 680, posX: fridge.side === 'right' ? baseX0 + runW : 0, columnas: [] });
+    return mods;
+  };
+  const sinTir = /sin tiradores|sin manijas|push|gola/.test(notes);
+  const colores = parseDescription(hints.notes ?? '', boards).colores;
+  const mk = (titulo: string, detalle: string, v: Variant): DesignOption => ({
+    titulo, detalle,
+    spec: { tipo: 'personalizado', nombre: 'Cocina del boceto', resumen: `Cocina de ${(W! / 1000).toFixed(2)} m leída del boceto: ${base.fronts.length} bajos${upper ? `, ${upper.fronts.length} alacenas` : ''}${fridge ? ' y nevera' : ''}.`, supuestos, personalizado: modulesFor(v), sinTiradores: (v.sinTiradores ?? sinTir) || undefined, colores },
+  });
+  const out: DesignOption[] = [];
+  push(out, mk('Como el boceto', 'Los mismos frentes del dibujo: puertas, cajones y nichos.', {}));
+  push(out, mk('Con más cajones', 'Los bajos de puertas (menos lavaplatos y estufa) como cajoneras.', { cajonera: true }));
+  if (upper) push(out, mk('Alacenas con vidrio', 'Puertas de las alacenas en vidrio con marco.', { vidrio: true }));
+  push(out, mk(sinTir ? 'Con tiradores' : 'Sin tiradores', sinTir ? 'Tiradores de barra.' : 'Frentes lisos, se abren desde el borde.', { sinTiradores: !sinTir }));
+  return { options: out, notice: k.confidence < 0.5 ? 'El dibujo no se leyó del todo claro: revisa los muebles y ajústalos en el editor.' : undefined };
+}
+
+export function sketchOptions(grid: SketchGrid | null, hints: SketchHints, boards: Board[], kitchen?: KitchenSketch | null): { options: DesignOption[]; notice?: string } {
   const notes = (hints.notes ?? '').toLowerCase();
   const written = measuresFromNotes(notes);
   hints = { ...hints, width: hints.width ?? written.width, height: hints.height ?? written.height, depth: hints.depth ?? written.depth };
+  // cocinas: alacenas arriba y bajos abajo (también en perspectiva)
+  const saysKitchen = hints.kind === 'cocina' || (hints.kind === 'auto' && /cocina|lavaplatos|mes[oó]n|estufa/.test(notes));
+  if (kitchen?.base && (saysKitchen ? true : hints.kind === 'auto' && looksLikeKitchen(kitchen))) return kitchenSketchOptions(kitchen, hints, boards);
   const aspect = grid?.aspect && grid.aspect > 0.1 && grid.aspect < 6 ? grid.aspect : 1;
   // medidas: las que escribió el carpintero mandan; lo que falta sale de la proporción del dibujo
   let W = hints.width, H = hints.height;

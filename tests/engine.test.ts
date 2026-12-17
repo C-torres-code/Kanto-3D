@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -871,4 +871,62 @@ test('lee un boceto: marco, columnas, cajones y puertas dobles', () => {
   // sin dibujo legible: igual da opciones con las medidas
   const blank = sketchOptions(analyzeSketch(new Uint8Array(200 * 200).fill(240), 200, 200), { kind: 'cocina', width: 2400 }, catalog.boards);
   assert.ok(blank.options.length >= 2 && blank.notice);
+});
+
+test('lee un boceto de cocina: alacenas, bajos con cajonera y nevera', () => {
+  // dibujo de frente (rgba): alacenas arriba (3 frentes, la última corta sobre la nevera), bajos (3 frentes, el último con 3 cajones), nevera a la derecha
+  const w = 400, h = 400;
+  const rgba = new Uint8Array(w * h * 4).fill(236);
+  const ln = (x0: number, y0: number, x1: number, y1: number) => {
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    for (let i = 0; i <= n; i++) {
+      const x = Math.round(x0 + ((x1 - x0) * i) / n), y = Math.round(y0 + ((y1 - y0) * i) / n);
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) { const k = ((y + dy) * w + x + dx) * 4; rgba[k] = rgba[k + 1] = rgba[k + 2] = 40; }
+    }
+  };
+  // alacenas
+  ln(40, 40, 360, 40); ln(40, 140, 260, 140); ln(40, 40, 40, 140); ln(120, 40, 120, 140); ln(260, 40, 260, 140); ln(360, 40, 360, 90); ln(260, 90, 360, 90);
+  // bajos (mesón arriba) y nevera
+  ln(40, 230, 270, 230); ln(40, 236, 270, 236); ln(40, 360, 270, 360);
+  ln(40, 236, 40, 360); ln(140, 236, 140, 360); ln(220, 236, 220, 360); ln(270, 236, 270, 360);
+  ln(220, 278, 270, 278); ln(220, 320, 270, 320);
+  ln(275, 95, 355, 95); ln(275, 95, 275, 365); ln(355, 95, 355, 365); ln(275, 365, 355, 365); ln(275, 200, 355, 200);
+  const k = analyzeKitchenSketch(rgba, w, h)!;
+  assert.ok(k && k.base && k.upper, 'leyó las dos filas');
+  assert.equal(k.fridge?.side, 'right');
+  assert.equal(k.base.fronts.length, 3);
+  assert.ok(k.base.fronts[2].cells.length === 3 && k.base.fronts[2].cells.every((c) => c.kind === 'cajon'), 'cajonera de 3');
+  assert.equal(k.upper.fronts.length, 3);
+  assert.ok(k.upper.fronts[2].short, 'alacena corta sobre la nevera');
+  const r = sketchOptions(null, { kind: 'auto', notes: '2,40 de ancho' }, catalog.boards, k);
+  assert.ok(r.options.length >= 2 && r.options.length <= 4);
+  const b = buildFromSpec(r.options[0].spec, catalog.boards, catalog.backs);
+  const bases = b.modules.filter((m) => m.kind === 'bajo'), uppers = b.modules.filter((m) => m.kind === 'alto');
+  assert.equal(bases.length, 3);
+  assert.equal(uppers.length, 3);
+  assert.ok(b.modules.some((m) => m.kind === 'electro'));
+  assert.equal(bases.reduce((s, m) => s + m.width, 0) + 700, 2400, 'bajos + nevera = ancho total');
+  assert.ok(bases.some((m) => m.extras?.sink));
+  const over = uppers.find((m) => m.name === 'Alacena sobre nevera')!;
+  assert.equal(over.width, 700);
+  assert.equal(over.position.x, bases.reduce((s, m) => s + m.width, 0));
+  const res = computeProject({ ...newProject('k'), modules: b.modules }, catalog);
+  assert.ok(!res.warnings.some((w) => w.level === 'error'), res.warnings.map((w) => w.message).join(' | '));
+});
+
+test('travesaño delantero: del color y veta de los frentes; el cajón interno empieza debajo', () => {
+  const m: CabinetModule = { ...tpl('bajo-2p'), width: 800, frontRail: true, columns: [col([sec('cajones', 2, 'auto', { inner: true, innerAt: [1] })])] };
+  const { parts } = buildModule(m, board, back, DEFAULT_SETTINGS);
+  const rail = parts.find((p) => p.role === 'travesano_frontal')!;
+  assert.equal(rail.material, 'front');
+  const inners = parts.filter((p) => p.name === 'Frente de cajón interno (dentro del cajón)');
+  assert.equal(inners.length, 1, 'solo en el cajón elegido');
+  assert.ok(inners[0].pos[1] + inners[0].size[1] <= rail.pos[1] + 0.5, 'debajo del travesaño');
+  const box = parts.filter((p) => p.group?.id === inners[0].group!.id && p.role === 'cajon_lado');
+  assert.ok(Math.max(...box.map((b) => b.pos[1] + b.size[1])) <= rail.pos[1] + 0.5);
+  // con veta solo en frentes, el travesaño también la sigue
+  const wood = { ...DEFAULT_BOARDS.find((b) => b.grain)!, id: 'wood-r' };
+  const cat2: Catalog = { ...catalog, boards: [...catalog.boards, wood] };
+  const res = computeProject({ ...newProject('k'), modules: [{ ...m, frontBoardId: wood.id }], grainMode: 'frentes' }, cat2);
+  assert.ok(res.cutPieces.find((c) => c.name === 'Travesaño delantero')!.front);
 });

@@ -39,8 +39,8 @@ export function AIAssistant({ onApply }: { onApply: (l: SpecBuild) => void }) {
       let options: DesignOption[];
       let notice: string | undefined;
       if (image) {
-        const grid = await readSketch(image.preview);
-        const r = sketchOptions(grid, { kind: 'auto', notes: t }, boards);
+        const { grid, kitchen } = await readSketch(image.preview);
+        const r = sketchOptions(grid, { kind: 'auto', notes: t }, boards, kitchen);
         options = r.options;
         notice = r.notice;
       } else {

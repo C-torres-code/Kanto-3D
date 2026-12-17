@@ -290,8 +290,9 @@ function PartMesh({ p, mat, selected, offset = [0, 0, 0], xray = false, carcass 
   return (
     <mesh position={[p.pos[0] + sx / 2 - offset[0], p.pos[1] + sy / 2 - offset[1], p.pos[2] + sz / 2 - offset[2]]} castShadow={!xray} receiveShadow={!xray}>
       <boxGeometry args={[sx, sy, sz]} />
-      {/* la "key" obliga a recrear el material: three.js no cambia la transparencia en caliente */}
-      <meshStandardMaterial key={xray ? 'x' : 'o'} color={mat.color} map={mat.map ?? undefined} roughness={0.55} metalness={0.02} transparent={xray} opacity={opacity} depthWrite={!xray} />
+      {/* la "key" obliga a recrear el material: three.js no cambia en caliente la transparencia ni si lleva textura
+          (sin esto, al pasar de un color liso a uno con veta se veía blanco) */}
+      <meshStandardMaterial key={`${xray ? 'x' : 'o'}-${mat.map ? 'tx' : 'liso'}`} color={mat.color} map={mat.map ?? undefined} roughness={0.55} metalness={0.02} transparent={xray} opacity={opacity} depthWrite={!xray} />
       <Edges threshold={15} color={selected ? '#F26B1D' : xray ? '#4a90c2' : '#6b6560'} />
     </mesh>
   );
@@ -308,7 +309,7 @@ function PrimMesh({ prim, offset = [0, 0, 0], ledIntensity = 0, xray = false }: 
   const rot = prim.rot ?? [0, 0, 0];
   const material = (
     <meshStandardMaterial
-      key={`${xray}-${opacity < 1}`}
+      key={`${xray}-${opacity < 1}-${map ? 'tx' : 'liso'}`}
       color={color}
       map={map ?? undefined}
       metalness={prim.metal ? 0.75 : 0.02}

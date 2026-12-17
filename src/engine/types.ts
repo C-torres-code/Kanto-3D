@@ -87,6 +87,7 @@ export interface Section {
   opening?: 'lateral' | 'arriba'; // puertas batientes a los lados o hacia arriba (con pistón)
   innerDrawers?: number; // cajones internos detrás de las puertas
   inner?: boolean; // cajones: cajón interno dentro del cajón (el frente de afuera tapa los dos)
+  innerAt?: number[]; // en cuáles cajones va el interno (0 = el de abajo); sin esto, en todos
 }
 
 /** Acabados y accesorios visibles (no se cortan de la hoja) */

@@ -25,8 +25,8 @@ export function SketchImport({ onApply }: { onApply: (l: SpecBuild & { reference
     if (!image) return;
     setBusy(true);
     try {
-      const grid = await readSketch(image.preview);
-      const r = sketchOptions(grid, { kind, width: w === 'auto' ? undefined : w, height: h === 'auto' ? undefined : h, depth: d === 'auto' ? undefined : d, notes }, boards);
+      const { grid, kitchen } = await readSketch(image.preview);
+      const r = sketchOptions(grid, { kind, width: w === 'auto' ? undefined : w, height: h === 'auto' ? undefined : h, depth: d === 'auto' ? undefined : d, notes }, boards, kitchen);
       setRes({ options: r.options, chosen: 0, notice: r.notice });
     } finally {
       setBusy(false);

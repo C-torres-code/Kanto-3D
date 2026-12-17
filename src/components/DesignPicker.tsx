@@ -4,25 +4,32 @@ import { useCatalog, useStore } from '../store';
 import { FrontView } from './FrontView';
 import { IsoPreview } from './IsoPreview';
 
-/** Muebles en una sola pared y a ras de piso: se ven mejor de frente (se distinguen puertas, cajones y entrepaños) */
+/** Muebles en una sola pared (cocina lineal, clóset, mueble suelto): se ven mejor de frente,
+ *  con alacenas y nevera en su sitio; así se distinguen puertas, cajones y entrepaños */
 function Preview({ build, height }: { build: SpecBuild; height: number }) {
   const catalog = useCatalog();
-  const mods = build.modules.filter((m) => m.kind !== 'electro');
-  const flat = mods.length > 0 && mods.length <= 4 && mods.every((m) => m.position.rotY === 0 && !m.corner && m.position.y < 10);
+  const mods = build.modules;
+  const flat = mods.length > 0 && mods.length <= 20 && mods.every((m) => m.position.rotY === 0 && !m.corner);
   const views = useMemo(() => (flat ? mods.map((m) => {
     const board = findBoard(catalog, m.boardId);
     const front = findBoard(catalog, m.frontBoardId ?? m.boardId);
-    return { m, parts: buildModule(m, board, findBack(catalog, m.backId), catalog.settings).parts, color: board.color, frontColor: front.color };
+    return { m, parts: m.kind === 'electro' ? [] : buildModule(m, board, findBack(catalog, m.backId), catalog.settings).parts, color: board.color, frontColor: front.color };
   }) : []), [flat, mods, catalog]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!flat) return <IsoPreview modules={build.modules} boards={catalog.boards} room={build.room} countertop={build.countertop} height={height} />;
-  const total = mods.reduce((s, m) => s + m.width, 0);
+  const x0 = Math.min(...mods.map((m) => m.position.x));
+  const W = Math.max(...mods.map((m) => m.position.x + m.width)) - x0;
+  const H = Math.max(...mods.map((m) => m.position.y + m.height));
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-end', width: '100%', height }}>
-      {views.map((v) => (
-        <div key={v.m.id} style={{ flex: `${v.m.width / total} 1 0`, minWidth: 0 }}>
-          <FrontView module={v.m} parts={v.parts} color={v.color} frontColor={v.frontColor} dims={false} height={height * Math.min(1, v.m.height / Math.max(...mods.map((x) => x.height)))} />
-        </div>
-      ))}
+    <div style={{ position: 'relative', width: '100%', height, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ position: 'relative', height, width: `min(100%, ${Math.round((W / H) * height)}px)`, aspectRatio: `${W} / ${H}` }}>
+        {views.map((v) => (
+          <div key={v.m.id} style={{ position: 'absolute', left: `${((v.m.position.x - x0) / W) * 100}%`, bottom: `${(v.m.position.y / H) * 100}%`, width: `${(v.m.width / W) * 100}%`, height: `${(v.m.height / H) * 100}%` }}>
+            {v.m.kind === 'electro'
+              ? <div style={{ width: '100%', height: '100%', background: '#9aa1a6', borderRadius: 3, opacity: 0.55 }} title={v.m.name} />
+              : <FrontView module={v.m} parts={v.parts} color={v.color} frontColor={v.frontColor} dims={false} height={Math.max(8, height * (v.m.height / H))} />}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -16,7 +16,7 @@ export interface CustomPart {
 }
 export interface CustomModule {
   nombre: string;
-  tipo: 'bajo' | 'alto' | 'torre' | 'closet' | 'libre';
+  tipo: 'bajo' | 'alto' | 'torre' | 'closet' | 'libre' | 'nevera';
   ancho: number;
   alto: number;
   fondo: number;
@@ -24,6 +24,10 @@ export interface CustomModule {
   alturaPiso?: number;
   corredizas?: number;
   meson?: boolean;
+  lavaplatos?: boolean;
+  estufa?: boolean;
+  /** posición desde la izquierda (mm); si no se da, van uno al lado del otro */
+  posX?: number;
   columnas: { ancho?: number; partes: CustomPart[] }[];
 }
 
@@ -125,9 +129,17 @@ export function buildFromSpec(spec: DesignSpec, boards: Board[], backs: BackBoar
     let x = 0;
     const kinds = ['bajo', 'alto', 'torre', 'closet', 'libre'] as const;
     const partKinds = ['puertas', 'cajones', 'estantes', 'abierto', 'hueco', 'ciego'] as const;
-    for (const cm of spec.personalizado.slice(0, 12)) {
-      const kind = kinds.includes(cm.tipo) ? cm.tipo : 'libre';
-      const width = clamp(cm.ancho, 200, 4000, 900);
+    for (const cm of spec.personalizado.slice(0, 16)) {
+      if (cm.tipo === 'nevera') {
+        const nev = TEMPLATES.find((t) => t.id === 'nevera')!.make();
+        const width = clamp(cm.ancho, 500, 1200, 700);
+        const px = typeof cm.posX === 'number' ? cm.posX : x;
+        modules.push({ ...nev, id: uid('m'), width, height: clamp(cm.alto, 1200, 2200, 1800), position: { x: px, y: 0, z: 0, rotY: 0 } } as CabinetModule);
+        x = Math.max(x, px + width);
+        continue;
+      }
+      const kind = kinds.includes(cm.tipo as (typeof kinds)[number]) ? (cm.tipo as (typeof kinds)[number]) : 'libre';
+      const width = clamp(cm.ancho, 150, 4000, 900);
       const height = clamp(cm.alto, 150, 2600, 2000);
       const columns = (cm.columnas?.length ? cm.columnas : [{ partes: [{ tipo: 'puertas' as const, cantidad: 2 }] }]).slice(0, 8).map((c) => col(
         (c.partes?.length ? c.partes : [{ tipo: 'abierto' as const }]).slice(0, 10).map((pt) => sec(
@@ -150,12 +162,13 @@ export function buildFromSpec(spec: DesignSpec, boards: Board[], backs: BackBoar
         plinth: clamp(cm.zocalo, 0, 200, kind === 'bajo' || kind === 'torre' ? 100 : kind === 'closet' ? 80 : 0),
         boardId: body, frontBoardId: fronts, backId, handle, columns,
         sliding: cm.corredizas ? clamp(cm.corredizas, 0, 6, 0) : undefined,
-        extras: cm.meson ? { countertop: true } : undefined,
-        position: { x, y: clamp(cm.alturaPiso, 0, 2500, aereo ? 1450 : 0), z: 0, rotY: 0 },
+        extras: cm.meson || cm.lavaplatos || cm.estufa ? { countertop: !!cm.meson, sink: cm.lavaplatos || undefined, cooktop: cm.estufa || undefined } : undefined,
+        position: { x: typeof cm.posX === 'number' ? cm.posX : x, y: clamp(cm.alturaPiso, 0, 2500, aereo ? 1450 : 0), z: 0, rotY: 0 },
       });
-      if (!aereo) x += width;
+      if (typeof cm.posX === 'number') x = Math.max(x, cm.posX + (aereo ? 0 : width));
+      else if (!aereo) x += width;
     }
-    const length = Math.max(x, 1000);
+    const length = Math.max(x, ...modules.map((m) => m.position.x + m.width), 1000);
     return { modules, room: { shape: 'lineal', walls: [{ id: 'A', length }], height: 2400 }, warnings: extraWarnings, name: spec.nombre || 'Diseño a medida', countertop: spec.meson };
   }
 

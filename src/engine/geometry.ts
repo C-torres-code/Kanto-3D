@@ -174,7 +174,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   if (hasFrontRail(m) && topGap > 0) {
     const rh = Math.max(40, topGap);
     for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) {
-      add('travesano_frontal', 'Travesaño delantero', [b - a, rh, t], [a, H - t - rh, D - t], 'board', { length: b - a, width: rh, edges: E(true) });
+      add('travesano_frontal', 'Travesaño delantero', [b - a, rh, t], [a, H - t - rh, D - t], 'front', { length: b - a, width: rh, edges: E(true) }); // se ve: del color y veta de los frentes
     }
   }
   if (p > 0) {
@@ -362,11 +362,13 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
           add('frente_cajon', 'Frente de cajón', [fw, fh, t], [fx0, fy, D], 'front', { length: fw, width: fh, edges: ALL }, grp);
           if (handles) hw.handles += 1;
           const by = Math.max(y + 5, fy + 20);
-          if (sec.inner) {
+          if (sec.inner && (!sec.innerAt || sec.innerAt.includes(k))) {
             // Cajón dentro del cajón: el frente de afuera tapa los dos. Abajo va el cajón principal (más bajo)
             // y arriba, detrás del frente, un cajón interno de todo el ancho que llega hasta el tope de arriba.
             // Cada uno con sus correderas: se abre primero el de afuera y después el interno.
-            const innerTop = k === c - 1 ? y + sh - 3 : fy + fh - 5;
+            // con travesaño delantero, el cajón interno empieza debajo de él (no se monta encima)
+            const railBottom = hasFrontRail(m) && topGap > 0 ? H - t - Math.max(40, topGap) : Infinity;
+            const innerTop = Math.min(k === c - 1 ? y + sh - 3 : fy + fh - 5, railBottom - 3);
             const ih = Math.round(Math.max(90, Math.min(160, (innerTop - by) * 0.38)));
             const outerH = innerTop - ih - 8 - by;
             if (outerH >= 60) {
@@ -512,8 +514,8 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
   // Travesaño delantero arriba (con mesón)
   if (hasFrontRail(m) && topGap > 0) {
     const rh = railH;
-    add('travesano_frontal', 'Travesaño delantero', [X, rh, t], [t, H - t - rh, D - t], 'board', { length: X, width: rh, edges: E(true) });
-    add('travesano_frontal', 'Travesaño delantero', [t, rh, L - t - D], [X, H - t - rh, D], 'board', { length: L - t - D, width: rh, edges: E(true) }, true);
+    add('travesano_frontal', 'Travesaño delantero', [X, rh, t], [t, H - t - rh, D - t], 'front', { length: X, width: rh, edges: E(true) });
+    add('travesano_frontal', 'Travesaño delantero', [t, rh, L - t - D], [X, H - t - rh, D], 'front', { length: L - t - D, width: rh, edges: E(true) }, true);
   }
   // Zócalo en las dos caras
   if (p > 0) {

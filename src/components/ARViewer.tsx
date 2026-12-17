@@ -35,6 +35,13 @@ function loadModelViewer(): Promise<void> {
 /** Arma el modelo 3D en metros, con el piso en y = 0 y centrado, y lo exporta como GLB */
 interface Built { blob: Blob; size: { w: number; h: number; d: number }; bottom: number }
 
+/** Caja apenas más pequeña (0,4 mm por cara): las piezas que se tocan no comparten caras.
+ *  Si comparten, el celular no sabe cuál dibujar adelante y la imagen titila en la realidad aumentada. */
+function insetBox(size: [number, number, number]) {
+  const k = (v: number) => Math.max(v * 0.5, v - 0.8);
+  return new THREE.BoxGeometry(k(size[0]), k(size[1]), k(size[2]));
+}
+
 async function buildGlb({ modules, partsByModule, boards, backs, countertop }: Omit<Props, 'title' | 'onClose'>): Promise<Built> {
   const scene = new THREE.Scene();
   const root = new THREE.Group();
@@ -57,7 +64,7 @@ async function buildGlb({ modules, partsByModule, boards, backs, countertop }: O
       color: map ? '#ffffff' : pr.color, map, metalness: pr.metal ? 0.75 : 0, roughness: pr.metal ? 0.35 : 0.5,
       transparent: (pr.opacity ?? 1) < 1, opacity: pr.opacity ?? 1, emissive: new THREE.Color(pr.emissive ?? '#000000'), emissiveIntensity: pr.emissive ? 0.8 : 0,
     });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...pr.size), mat);
+    const mesh = new THREE.Mesh(insetBox(pr.size), mat);
     mesh.position.set(pr.pos[0] + pr.size[0] / 2, pr.pos[1] + pr.size[1] / 2, pr.pos[2] + pr.size[2] / 2);
     return mesh;
   };
@@ -76,7 +83,7 @@ async function buildGlb({ modules, partsByModule, boards, backs, countertop }: O
       if (p.glass) { glassDoorPrims(p).forEach((pr) => g.add(primMesh(pr))); continue; }
       if (p.material === 'metal') { g.add(primMesh({ name: p.name, size: p.size, pos: p.pos, color: '#b8bec2', metal: true })); continue; }
       const mat = p.material === 'back' ? material(back, true) : material(p.material === 'front' ? front : board, false);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...p.size), mat);
+      const mesh = new THREE.Mesh(insetBox(p.size), mat);
       mesh.position.set(p.pos[0] + p.size[0] / 2, p.pos[1] + p.size[1] / 2, p.pos[2] + p.size[2] / 2);
       g.add(mesh);
       if ((p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'corrediza') && m.handle !== 'sin' && !p.name.includes('interno') && !p.noHandle) g.add(primMesh(handlePrim(p, m.kind === 'alto')));
@@ -145,8 +152,8 @@ export function ARViewer(props: Props) {
               key: placement,
               'camera-controls': true,
               'touch-action': 'pan-y',
-              'shadow-intensity': '1',
-              'xr-environment': true,
+              'shadow-intensity': '0.6',
+              'shadow-softness': '1',
               exposure: '1',
               alt: props.title,
               style: { width: '100%', height: '100%' },
