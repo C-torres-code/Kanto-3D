@@ -22,6 +22,9 @@ const Viewer3D = lazy(() => import('../components/Viewer3D').catch((e) => {
 type RightTab = 'despiece' | 'corte' | 'presupuesto' | 'avisos';
 type MobileTab = 'diseno' | 'vista' | 'datos';
 
+/** Selector de luz Día / Tarde / Noche: oculto por ahora (cambiar a true para mostrarlo) */
+const SHOW_LIGHT_MODES = false;
+
 export function Editor({ projectId }: { projectId: string }) {
   const project = useStore((s) => s.projects.find((p) => p.id === projectId));
   const updateProject = useStore((s) => s.updateProject);
@@ -160,11 +163,11 @@ export function Editor({ projectId }: { projectId: string }) {
             <button className={`chip ${moreDims ? 'on' : ''}`} onClick={() => setMoreDims(!moreDims)} title="Ancho de cada columna y alto de cada parte (por dentro). Doble clic para cambiarlas">Medidas internas</button>
             <button className={`chip ${xray ? 'on' : ''}`} onClick={() => setXray(!xray)} title="Ver por dentro">Rayos X</button>
             <button className={`chip ${explode ? 'on' : ''}`} onClick={() => setExplode(!explode)} title="Separar las piezas">Despiezar</button>
-            <div className="seg">
+            {SHOW_LIGHT_MODES && <div className="seg">
               {(['dia', 'tarde', 'noche'] as LightMode[]).map((l) => (
                 <button key={l} className={light === l ? 'on' : ''} onClick={() => setLight(l)}>{l === 'dia' ? '☀︎ Día' : l === 'tarde' ? '◐ Tarde' : '☾ Noche'}</button>
               ))}
-            </div>
+            </div>}
             {project.modules.length > 0 && <button className="chip" onClick={() => setAr(true)}>📱 Realidad aumentada</button>}
             {project.modules.length > 0 && <button className="chip" onClick={() => setTrace(true)}>🎯 Calco en pared</button>}
             {project.modules.length > 0 && <button className="chip" onClick={() => setProjector(true)}>📽 Proyector</button>}
