@@ -60,7 +60,7 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
       </label>
       <div className="grid3">
         <NumField label="Ancho" value={m.width} min={150} max={4000} onChange={(v) => set({ width: v as number })} />
-        <NumField label={m.plinth > 0 ? 'Alto total' : 'Alto'} suffix={m.plinth > 0 ? `mueble ${m.height - m.plinth} + base ${m.plinth}` : undefined} value={m.height} min={150} max={3000} onChange={(v) => set({ height: v as number })} />
+        <NumField label="Alto" value={m.height - Math.max(0, m.plinth)} min={150} max={3000} onChange={(v) => set({ height: (v as number) + Math.max(0, m.plinth) })} />
         <NumField label="Fondo" value={m.depth} min={100} max={1200} onChange={(v) => set({ depth: v as number })} />
       </div>
       {(m.kind === 'bajo' || m.kind === 'alto') && (
@@ -89,10 +89,13 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
         </div>
       )}
       <div className="grid3">
-        <NumField label="Altura de la base" suffix="patas o losa" value={m.plinth} min={0} max={200} onChange={(v) => { const p = Math.max(0, v as number); set({ plinth: p, height: m.height + (p - Math.max(0, m.plinth)) }); }} />
+        <NumField label="Altura de la base" value={m.plinth} min={0} max={200} onChange={(v) => { const p = Math.max(0, v as number); set({ plinth: p, height: m.height + (p - Math.max(0, m.plinth)) }); }} />
         <NumField label="Posición X" value={m.position.x} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, x: v as number } })} />
         <NumField label="Altura del piso" value={m.position.y} min={0} max={3000} onChange={(v) => set({ position: { ...m.position, y: v as number } })} />
         <NumField label="Posición Z" value={m.position.z} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, z: v as number } })} />
+        <label className="field" title="Alto del mueble + altura de la base. Solo informativo"><span>Alto Total</span>
+          <input className="input mono" value={m.height} readOnly tabIndex={-1} style={{ background: 'var(--surface-2, #f1efeb)', cursor: 'default' }} />
+        </label>
       </div>
       {m.plinth > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet') && (
         <div className="grid2">
