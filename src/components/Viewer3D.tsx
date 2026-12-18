@@ -2,7 +2,7 @@ import { ContactShadows, Edges, Html, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, moduleLayout, DEFAULT_SETTINGS, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
+import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, moduleLayout, partBoxes, DEFAULT_SETTINGS, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
 import { marbleTexture, woodTexture } from '../lib/woodTexture';
 import { useStore } from '../store';
 
@@ -299,12 +299,18 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
   );
 }
 
-function PartMesh({ p, mat, selected, offset = [0, 0, 0], xray = false, carcass = false }: { p: Part; mat: Mat; selected: boolean; offset?: [number, number, number]; xray?: boolean; carcass?: boolean }) {
-  const [sx, sy, sz] = p.size;
+function PartMesh(props: { p: Part; mat: Mat; selected: boolean; offset?: [number, number, number]; xray?: boolean; carcass?: boolean }) {
+  // una pieza con destaje (divisor bajo el travesaño completo) se dibuja como dos cajas
+  if (props.p.notch) return <>{partBoxes(props.p).map((bx, i) => <BoxMesh key={i} {...props} size={bx.size} pos={bx.pos} />)}</>;
+  return <BoxMesh {...props} size={props.p.size} pos={props.p.pos} />;
+}
+
+function BoxMesh({ mat, selected, offset = [0, 0, 0], xray = false, carcass = false, size, pos }: { p: Part; mat: Mat; selected: boolean; offset?: [number, number, number]; xray?: boolean; carcass?: boolean; size: [number, number, number]; pos: [number, number, number] }) {
+  const [sx, sy, sz] = size;
   // en rayos X: frentes casi invisibles, estructura semitransparente, solo se ven los bordes
   const opacity = !xray ? 1 : carcass ? 0.22 : 0.08;
   return (
-    <mesh position={[p.pos[0] + sx / 2 - offset[0], p.pos[1] + sy / 2 - offset[1], p.pos[2] + sz / 2 - offset[2]]} castShadow={!xray} receiveShadow={!xray}>
+    <mesh position={[pos[0] + sx / 2 - offset[0], pos[1] + sy / 2 - offset[1], pos[2] + sz / 2 - offset[2]]} castShadow={!xray} receiveShadow={!xray}>
       <boxGeometry args={[sx, sy, sz]} />
       {/* la "key" obliga a recrear el material: three.js no cambia en caliente la transparencia ni si lleva textura
           (sin esto, al pasar de un color liso a uno con veta se veía blanco) */}

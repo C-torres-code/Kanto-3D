@@ -66,14 +66,32 @@ export function emptyHardware(): HardwareCount {
 
 /** ¿Lleva travesaño delantero arriba? Por defecto sí en los muebles con mesón */
 export function hasFrontRail(m: CabinetModule): boolean {
-  return m.frontRail ?? !!m.extras?.countertop;
+  return !!m.frontRailFull || (m.frontRail ?? !!m.extras?.countertop);
+}
+
+/** Alto del travesaño delantero (si lo lleva): el que se escoja, o la luz de los frentes (mínimo 40 mm) */
+export function frontRailHeight(m: CabinetModule, topGap: number): number {
+  return typeof m.frontRailHeight === 'number' && m.frontRailHeight > 0 ? m.frontRailHeight : Math.max(40, topGap);
+}
+
+/** Cajas que forman una pieza en 3D: una sola, o dos si lleva destaje (la parte de abajo entera y la de arriba sin el destaje) */
+export function partBoxes(p: Part): { size: [number, number, number]; pos: [number, number, number] }[] {
+  if (!p.notch) return [{ size: p.size, pos: p.pos }];
+  const [sx, sy, sz] = p.size;
+  const [x, y, z] = p.pos;
+  const h = Math.min(p.notch.h, sy - 1), d = Math.min(p.notch.d, sz - 1);
+  return [
+    { size: [sx, sy - h, sz], pos: [x, y, z] },
+    { size: [sx, h, sz - d], pos: [x, y + sy - h, z] },
+  ];
 }
 
 /** Luz entre el borde superior del mueble y los frentes.
  *  Con travesaño delantero los frentes bajan (50 mm por defecto); sin él llegan hasta el borde. */
 export function frontTopGap(m: CabinetModule, settings: Settings): number {
   if (typeof m.topGap === 'number') return Math.max(0, m.topGap);
-  return hasFrontRail(m) ? (settings.counterTopGap ?? 50) : 0;
+  if (!hasFrontRail(m)) return 0;
+  return typeof m.frontRailHeight === 'number' && m.frontRailHeight > 0 ? m.frontRailHeight : (settings.counterTopGap ?? 50);
 }
 
 /** Fondo hecho de la misma melamina del mueble (mismo calibre, p. ej. 18 mm) */
@@ -173,9 +191,16 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     horizontal('techo', 'Techo', H - t, bt, Dc, E(true));
   }
   // Travesaño delantero arriba: tapa la luz que queda sobre puertas y cajones
+  const fullRail = hasFrontRail(m) && topGap > 0 && !!m.frontRailFull;
+  const railH = hasFrontRail(m) && topGap > 0 ? frontRailHeight(m, topGap) : 0;
   if (hasFrontRail(m) && topGap > 0) {
-    const rh = Math.max(40, topGap);
-    for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) {
+    const rh = railH;
+    // completo: una sola pieza de lateral a lateral (solo se parte si no cabe en la hoja);
+    // normal: una pieza por columna, entre laterales y divisores
+    const spans: [number, number][] = [];
+    if (fullRail) spans.push(...splitSpan(t, W - t, [], maxLen));
+    else { let cx = t; for (const cw of colWidths) { spans.push(...splitSpan(cx, cx + cw, [], maxLen)); cx += cw + t; } }
+    for (const [a, b] of spans) {
       add('travesano_frontal', 'Travesaño delantero', [b - a, rh, t], [a, H - t - rh, D - t], 'front', { length: b - a, width: rh, edges: E(true) }); // se ve: del color y veta de los frentes
     }
   }
@@ -235,7 +260,9 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     const cw = colWidths[i];
     if (cw < 100) warn('error', `La columna ${i + 1} queda muy angosta (${Math.round(cw)} mm).`);
     if (i < nc - 1) {
-      add('divisor', 'Divisor', [t, Hi, DcIn], [x0 + cw, y0, zIn], 'board', { length: Hi, width: DcIn, edges: E(true) });
+      const notch = fullRail && zIn + DcIn > D - t - 0.5 ? { h: railH, d: t } : undefined;
+      const dv = add('divisor', notch ? `Divisor (destaje ${Math.round(notch.d)}×${Math.round(notch.h)} arriba al frente)` : 'Divisor', [t, Hi, DcIn], [x0 + cw, y0, zIn], 'board', { length: Hi, width: DcIn, edges: E(true) });
+      if (notch) dv.notch = notch;
     }
     const secs = col.sections;
     const ns = secs.length;
@@ -369,7 +396,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
             // y arriba, detrás del frente, un cajón interno de todo el ancho que llega hasta el tope de arriba.
             // Cada uno con sus correderas: se abre primero el de afuera y después el interno.
             // con travesaño delantero, el cajón interno empieza debajo de él (no se monta encima)
-            const railBottom = hasFrontRail(m) && topGap > 0 ? H - t - Math.max(40, topGap) : Infinity;
+            const railBottom = railH > 0 ? H - t - railH : Infinity;
             const innerTop = Math.min(k === c - 1 ? y + sh - 3 : fy + fh - 5, railBottom - 3);
             const ih = Math.round(Math.max(90, Math.min(160, (innerTop - by) * 0.38)));
             const outerH = innerTop - ih - 8 - by;
@@ -513,7 +540,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     add(role, `${name} en L (tramo largo)`, [W - bt, t, D - bt], [0, y, bt], 'board', { length: W - bt, width: D - bt, edges: { l1: true, l2: false, a1: true, a2: false } });
     add(role, `${name} en L (tramo corto)`, [D - bt, t, L - D], [X, y, D], 'board', { length: L - D, width: D - bt, edges: { l1: true, l2: false, a1: false, a2: true } }, true);
   }
-  const railH = hasFrontRail(m) && topGap > 0 ? Math.max(40, topGap) : 0;
+  const railH = hasFrontRail(m) && topGap > 0 ? frontRailHeight(m, topGap) : 0;
   // Travesaño delantero arriba (con mesón)
   if (hasFrontRail(m) && topGap > 0) {
     const rh = railH;

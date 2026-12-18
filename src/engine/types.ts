@@ -130,6 +130,8 @@ export interface CabinetModule {
   backRails?: BackRails; // travesaños traseros
   topGap?: number; // luz entre el borde superior y los frentes (mm); vacío = automático
   frontRail?: boolean; // travesaño delantero arriba (los frentes bajan); vacío = sí en muebles con mesón
+  frontRailFull?: boolean; // travesaño delantero completo, de lateral a lateral (los divisores llevan destaje)
+  frontRailHeight?: number; // alto del travesaño delantero (mm); vacío = la luz de los frentes (mín. 40)
   wall?: string; // pared a la que pertenece (A, B, C, isla)
   /** Esquinero en L (una sola pieza): el mueble sigue por la otra pared.
    *  side: punta donde dobla (derecha o izquierda); length: cuánto ocupa en la otra pared, medido desde la pared de atrás */
@@ -237,6 +239,7 @@ export interface Part {
   group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string; track?: number; after?: string[] };
   leg?: boolean; // pieza del tramo que dobla (esquinero en L)
   noHandle?: boolean; // frente sin tirador (hoja que va al lateral en el esquinero, cajón interno)
+  notch?: { h: number; d: number }; // destaje arriba al frente (alto h, fondo d) por donde pasa el travesaño completo
 }
 
 /** Pieza de la lista de cortes (agrupada) */

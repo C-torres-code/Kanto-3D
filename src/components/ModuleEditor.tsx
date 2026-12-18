@@ -159,10 +159,24 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
               <NumField label="Relleno derecho" suffix="mm" value={ex.fillerRight ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerRight: (v as number) || undefined })} />
             </div>
             {(m.kind === 'bajo' || ex.countertop) && (
-              <label className="check">
-                <input type="checkbox" checked={hasFrontRail(m)} onChange={(e) => set({ frontRail: e.target.checked })} />
-                Travesaño delantero arriba (puertas y cajones empiezan {catalog.settings.counterTopGap ?? 50} mm más abajo)
-              </label>
+              <>
+                <label className="check">
+                  <input type="checkbox" checked={hasFrontRail(m) && !m.frontRailFull} onChange={(e) => set({ frontRail: e.target.checked, frontRailFull: undefined })} />
+                  Travesaño delantero arriba (puertas y cajones empiezan {m.frontRailHeight ?? catalog.settings.counterTopGap ?? 50} mm más abajo)
+                </label>
+                {!m.corner && m.columns.length > 1 && (
+                  <label className="check">
+                    <input type="checkbox" checked={!!m.frontRailFull} onChange={(e) => set(e.target.checked ? { frontRail: true, frontRailFull: true } : { frontRail: false, frontRailFull: undefined })} />
+                    Travesaño delantero arriba completo, de lateral a lateral (los divisores llevan un destaje por donde pasa)
+                  </label>
+                )}
+                {hasFrontRail(m) && (
+                  <div className="grid3">
+                    <NumField label="Alto del travesaño" suffix={`auto: ${catalog.settings.counterTopGap ?? 50}`} value={m.frontRailHeight ?? 'auto'} allowAuto min={40} max={200}
+                      onChange={(v) => set({ frontRailHeight: v === 'auto' ? undefined : (v as number) })} />
+                  </div>
+                )}
+              </>
             )}
             {(m.kind === 'bajo' || ex.countertop) && !hasFrontRail(m) && m.topGap === undefined && <p className="small muted" style={{ margin: 0 }}>Sin travesaño: las puertas y los cajones llegan hasta el borde superior.</p>}
             {!m.corner && !(m.sliding ?? 0) && m.columns.some((c) => c.sections.some((x) => x.kind === 'puertas' && (x.count || 1) === 1 && x.opening !== 'arriba')) && (

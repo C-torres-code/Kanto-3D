@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, moduleLayout, hardwarePrims, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, moduleLayout, hardwarePrims, partBoxes, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -963,4 +963,28 @@ test('base: patas niveladoras o losa, con o sin zócalo', () => {
   assert.ok(!hardwarePrims({ ...m, support: 'losa' }, losa.parts).some((h) => h.prim.name === 'Pata niveladora'));
   const noZ = buildModule({ ...m, plinthBoard: false }, board, back, DEFAULT_SETTINGS);
   assert.ok(!noZ.parts.some((p) => p.role === 'zocalo') && noZ.hardware.legs > 0);
+});
+
+test('travesaño delantero completo: de lateral a lateral y divisores con destaje', () => {
+  const base = tpl('bajo-mixto');
+  const normal = buildModule({ ...base, frontRail: true }, board, back, DEFAULT_SETTINGS).parts;
+  assert.equal(normal.filter((p) => p.role === 'travesano_frontal').length, 2, 'normal: una pieza por columna');
+  const dvN = normal.find((p) => p.role === 'divisor')!;
+  for (const r of normal.filter((p) => p.role === 'travesano_frontal')) assert.ok(r.pos[0] + r.size[0] <= dvN.pos[0] + 0.5 || r.pos[0] >= dvN.pos[0] + dvN.size[0] - 0.5, 'no atraviesa el divisor');
+  assert.ok(!normal.some((p) => p.notch));
+  const full = buildModule({ ...base, frontRailFull: true, frontRailHeight: 70 }, board, back, DEFAULT_SETTINGS).parts;
+  const rails = full.filter((p) => p.role === 'travesano_frontal');
+  assert.equal(rails.length, 1, 'completo: una sola pieza');
+  assert.equal(rails[0].size[0], base.width - 2 * board.thickness);
+  assert.equal(rails[0].size[1], 70, 'alto escogido');
+  const dv = full.find((p) => p.role === 'divisor')!;
+  assert.deepEqual(dv.notch, { h: 70, d: board.thickness });
+  assert.match(dv.name, /destaje/);
+  const boxes = partBoxes(dv);
+  assert.equal(boxes.length, 2);
+  // el destaje queda justo donde pasa el travesaño
+  assert.ok(Math.abs(boxes[1].pos[1] - rails[0].pos[1]) < 0.5 && Math.abs(boxes[1].pos[2] + boxes[1].size[2] - rails[0].pos[2]) < 0.5);
+  // los frentes bajan con el alto del travesaño
+  const topFront = Math.max(...full.filter((p) => p.role === 'puerta' || p.role === 'frente_cajon').map((p) => p.pos[1] + p.size[1]));
+  assert.ok(topFront <= base.height - 70 + 0.5, 'los frentes empiezan 70 mm más abajo');
 });

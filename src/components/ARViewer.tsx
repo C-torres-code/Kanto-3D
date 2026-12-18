@@ -1,7 +1,7 @@
 import { createElement, useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
-import { findCountertop, glassDoorPrims, handlePrim, moduleDecor, type BackBoard, type Board, type CabinetModule, type Part, type Prim } from '../engine';
+import { findCountertop, glassDoorPrims, partBoxes, handlePrim, moduleDecor, type BackBoard, type Board, type CabinetModule, type Part, type Prim } from '../engine';
 import { marbleTexture, woodTexture } from '../lib/woodTexture';
 
 interface Props {
@@ -83,9 +83,11 @@ async function buildGlb({ modules, partsByModule, boards, backs, countertop }: O
       if (p.glass) { glassDoorPrims(p).forEach((pr) => g.add(primMesh(pr))); continue; }
       if (p.material === 'metal') { g.add(primMesh({ name: p.name, size: p.size, pos: p.pos, color: '#b8bec2', metal: true })); continue; }
       const mat = p.material === 'back' ? material(back, true) : material(p.material === 'front' ? front : board, false);
-      const mesh = new THREE.Mesh(insetBox(p.size), mat);
-      mesh.position.set(p.pos[0] + p.size[0] / 2, p.pos[1] + p.size[1] / 2, p.pos[2] + p.size[2] / 2);
-      g.add(mesh);
+      for (const bx of partBoxes(p)) {
+        const mesh = new THREE.Mesh(insetBox(bx.size), mat);
+        mesh.position.set(bx.pos[0] + bx.size[0] / 2, bx.pos[1] + bx.size[1] / 2, bx.pos[2] + bx.size[2] / 2);
+        g.add(mesh);
+      }
       if ((p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'corrediza') && m.handle !== 'sin' && !p.name.includes('interno') && !p.noHandle) g.add(primMesh(handlePrim(p, m.kind === 'alto')));
     }
     for (const d of moduleDecor(m, ct)) g.add(primMesh(d));
