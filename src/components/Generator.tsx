@@ -12,10 +12,10 @@ const SHAPES: { v: RoomShape; l: string; icon: string }[] = [
   { v: 'isla', l: 'Con isla', icon: '▬▪' },
 ];
 
-export function Generator({ onApply }: { onApply: (r: LayoutResult & { countertop?: string; name: string }) => void }) {
+export function Generator({ onApply, initialType = 'cocina' }: { onApply: (r: LayoutResult & { countertop?: string; name: string }) => void; initialType?: 'cocina' | 'closet' }) {
   const boards = useStore((s) => s.boards);
   const backs = useStore((s) => s.backs);
-  const [type, setType] = useState<'cocina' | 'closet'>('cocina');
+  const [type, setType] = useState<'cocina' | 'closet'>(initialType);
   const rh = boards.find((b) => b.rh)?.id ?? boards[0].id;
   const [k, setK] = useState<Omit<KitchenOptions, 'backId'>>({
     shape: 'L', wallA: 3600, wallB: 2600, wallC: 2600, height: 2400, roomDepth: 3400, fridge: 700, tower: true,

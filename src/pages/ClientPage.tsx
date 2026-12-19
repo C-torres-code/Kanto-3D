@@ -1,3 +1,4 @@
+import { contactLine, idLines, termLines } from '../lib/workshop-info';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ARViewer } from '../components/ARViewer';
 import { LogoMark } from '../components/Logo';
@@ -102,7 +103,7 @@ export function ClientPage({ token }: { token: string }) {
         {ws.logoDataUrl ? <img src={ws.logoDataUrl} alt="" style={{ height: 38, borderRadius: 8 }} /> : <LogoMark size={34} />}
         <div className="grow">
           <b style={{ fontFamily: 'var(--display)', fontSize: 17 }}>{ws.name || 'Tu carpintero'}</b>
-          <div className="small muted">{[ws.city, ws.phone].filter(Boolean).join(' · ')}</div>
+          <div className="small muted">{contactLine(ws)}</div>
         </div>
       </header>
 
@@ -177,6 +178,13 @@ export function ClientPage({ token }: { token: string }) {
             </>
           )}
         </section>
+
+        {(termLines(ws).length > 0 || idLines(ws).length > 0) && (
+          <section className="card pad stack" style={{ gap: 6 }}>
+            <h3>Datos de {ws.name || 'tu carpintero'}</h3>
+            {[...termLines(ws), ...idLines(ws)].map((l) => <div key={l.label} className="small"><b>{l.label}:</b> {l.value}</div>)}
+          </section>
+        )}
 
         <footer className="small muted" style={{ textAlign: 'center', padding: '10px 0 30px' }}>
           Diseñado con <b>kanto<span style={{ color: 'var(--accent)' }}>3D</span></b>

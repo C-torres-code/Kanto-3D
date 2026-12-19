@@ -1,3 +1,4 @@
+import { contactLine, idLines, termLines } from '../lib/workshop-info';
 import { findBoard, formatMoney, TIER_DESCRIPTIONS, TIER_LABELS, type Project, type ProjectResult, type ProjectStatus, type Tier } from '../engine';
 import { useState } from 'react';
 import { budgetText, openWhatsApp } from '../lib/whatsapp';
@@ -127,7 +128,8 @@ function PrintDoc({ project, result, tier }: { project: Project; result: Project
         <div>
           {workshop.logoDataUrl && <img src={workshop.logoDataUrl} alt="" style={{ height: 48, marginBottom: 6 }} />}
           <h1>{workshop.name || 'Carpintería'}</h1>
-          <div>{[workshop.phone, workshop.city].filter(Boolean).join(' · ')}</div>
+          <div>{contactLine(workshop)}</div>
+          {idLines(workshop).length > 0 && <div style={{ fontSize: 12 }}>{idLines(workshop).map((l) => `${l.label}: ${l.value}`).join(' · ')}</div>}
         </div>
         <div style={{ textAlign: 'right' }}>
           <b>PRESUPUESTO</b>
@@ -147,6 +149,7 @@ function PrintDoc({ project, result, tier }: { project: Project; result: Project
       <p>Gama <b>{TIER_LABELS[tier]}</b>: {TIER_DESCRIPTIONS[tier]}. Incluye melamina con cubrecanto, herrajes, fabricación e instalación.</p>
       <h1 style={{ textAlign: 'right' }}>Total: {formatMoney(b.total, s.currency)}</h1>
       <p style={{ textAlign: 'right' }}>Anticipo ({s.depositPercent}%): {formatMoney(b.deposit, s.currency)} · Entrega: {s.deliveryDays} días hábiles desde el anticipo</p>
+      {termLines(workshop).map((l) => <p key={l.label} style={{ margin: '6px 0' }}><b>{l.label}:</b> {l.value}</p>)}
     </div>
   );
 }

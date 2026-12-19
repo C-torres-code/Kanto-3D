@@ -9,10 +9,10 @@ import { IsoPreview } from './IsoPreview';
 
 type Tab = 'ia' | 'boceto' | 'generar' | 'disenos' | 'muebles';
 
-export function Library({ projectId, onClose, initialTab }: { projectId: string; onClose: () => void; initialTab?: Tab }) {
+export function Library({ projectId, onClose, initialTab }: { projectId: string; onClose: () => void; initialTab?: Tab | 'closet' }) {
   const project = useStore((s) => s.projects.find((p) => p.id === projectId));
   const applyLayout = useStore((s) => s.applyLayout);
-  const [tab, setTab] = useState<Tab>(initialTab ?? (project?.modules.length ? 'muebles' : 'ia'));
+  const [tab, setTab] = useState<Tab>(initialTab === 'closet' ? 'generar' : initialTab ?? (project?.modules.length ? 'muebles' : 'ia'));
 
   const apply = (layout: { modules: CabinetModule[]; room?: Room; countertop?: string; name?: string; referenceImage?: string }) => {
     if (project?.modules.length && !confirm('Esto reemplaza los muebles del proyecto actual. ¿Continuar?')) return;
@@ -38,7 +38,7 @@ export function Library({ projectId, onClose, initialTab }: { projectId: string;
         <div className="pad">
           {tab === 'ia' && <AIAssistant onApply={apply} />}
           {tab === 'boceto' && <SketchImport onApply={apply} />}
-          {tab === 'generar' && <Generator onApply={apply} />}
+          {tab === 'generar' && <Generator onApply={apply} initialType={initialTab === 'closet' ? 'closet' : 'cocina'} />}
           {tab === 'disenos' && <Designs onApply={apply} />}
           {tab === 'muebles' && <Modules projectId={projectId} onClose={onClose} />}
         </div>

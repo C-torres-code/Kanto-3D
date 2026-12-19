@@ -1,3 +1,4 @@
+import { filledWorkshop } from './workshop-info';
 // Copia del proyecto para el cliente, SIN costos ni márgenes.
 import { computeProject, withFronts, type BackBoard, type Board, type Catalog, type CabinetModule, type Project, type Room, type Tier, type Workshop } from '../engine';
 
@@ -52,7 +53,7 @@ export function buildSnapshot(project: Project, catalog: Catalog, workshop: Work
     backs: catalog.backs.map((b) => ({ ...b, price: 0 })),
     settings: { doorGap: s.doorGap, depositPercent: s.depositPercent, validityDays: s.validityDays, deliveryDays: s.deliveryDays, currency: s.currency },
     options,
-    workshop: { name: workshop.name, phone: workshop.phone, city: workshop.city, logoDataUrl: workshop.logoDataUrl },
+    workshop: filledWorkshop(workshop),
     createdAt: new Date().toISOString(),
   };
 }

@@ -1,3 +1,4 @@
+import { contactLine, idLines, termLines } from './workshop-info';
 import { edgeLabel, findBack, findBoard, formatMoney, TIER_LABELS, type Catalog, type Project, type ProjectResult, type Tier, type Workshop } from '../engine';
 
 export function normalizePhone(phone: string): string {
@@ -66,6 +67,9 @@ export function budgetText(project: Project, result: ProjectResult, tier: Tier, 
   lines.push(`*Total: ${formatMoney(b.total, s.currency)}*`);
   lines.push(`Anticipo (${s.depositPercent}%): ${formatMoney(b.deposit, s.currency)}`);
   lines.push(`Entrega: ${s.deliveryDays} días hábiles desde el anticipo. Válido por ${s.validityDays} días.`);
-  if (workshop.phone) lines.push(`Contacto: ${workshop.phone}`);
+  for (const l of termLines(workshop)) lines.push(`${l.label}: ${l.value}`);
+  const contact = contactLine(workshop);
+  if (contact) lines.push(`Contacto: ${contact}`);
+  for (const l of idLines(workshop)) lines.push(`${l.label}: ${l.value}`);
   return lines.join('\n');
 }

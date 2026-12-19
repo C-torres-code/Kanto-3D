@@ -10,7 +10,7 @@ import { ModuleEditor } from '../components/ModuleEditor';
 import { Warnings } from '../components/Warnings';
 import { COUNTERTOPS, computeProject, findBoard } from '../engine';
 import type { LightMode } from '../components/Viewer3D';
-import { useCatalog, useStore } from '../store';
+import { useCatalog, useStore, type LibTab } from '../store';
 
 // si el archivo del 3D no carga (versión vieja en caché), se recarga la página una vez
 const Viewer3D = lazy(() => import('../components/Viewer3D').catch((e) => {
@@ -25,7 +25,7 @@ type MobileTab = 'diseno' | 'vista' | 'datos';
 /** Selector de luz Día / Tarde / Noche: oculto por ahora (cambiar a true para mostrarlo) */
 const SHOW_LIGHT_MODES = false;
 
-export function Editor({ projectId }: { projectId: string }) {
+export function Editor({ projectId, open: openTab }: { projectId: string; open?: LibTab }) {
   const project = useStore((s) => s.projects.find((p) => p.id === projectId));
   const updateProject = useStore((s) => s.updateProject);
   const selectedId = useStore((s) => s.selectedModuleId);
@@ -34,7 +34,7 @@ export function Editor({ projectId }: { projectId: string }) {
   const duplicateModule = useStore((s) => s.duplicateModule);
   const go = useStore((s) => s.go);
   const catalog = useCatalog();
-  const [libOpen, setLibOpen] = useState(() => !!project && project.modules.length === 0);
+  const [libOpen, setLibOpen] = useState(() => !!openTab || (!!project && project.modules.length === 0));
   const [tab, setTab] = useState<RightTab>('presupuesto');
   const [mtab, setMtab] = useState<MobileTab>('vista');
   const [open, setOpen] = useState(false);
@@ -225,7 +225,7 @@ export function Editor({ projectId }: { projectId: string }) {
           <img src={project.referenceImage} alt="Referencia" style={{ maxWidth: '95vw', maxHeight: '90vh', borderRadius: 12, background: '#fff' }} />
         </div>
       )}
-      {libOpen && <Library projectId={project.id} onClose={() => setLibOpen(false)} />}
+      {libOpen && <Library projectId={project.id} initialTab={openTab} onClose={() => setLibOpen(false)} />}
     </>
   );
 }

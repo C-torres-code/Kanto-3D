@@ -1,12 +1,17 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AccountButton, AuthModal } from './components/Account';
 import { CloudSync } from './components/CloudSync';
-import { Logo } from './components/Logo';
+import { IconFolder, IconGear, IconGrid, IconHeart, IconHome, IconDownload } from './components/icons';
+import { LogoMark } from './components/Logo';
+import { installHelp, useInstall } from './lib/install';
+import { Catalog } from './pages/Catalog';
 import { ClientPage } from './pages/ClientPage';
 import { Editor } from './pages/Editor';
+import { Favorites } from './pages/Favorites';
+import { Home } from './pages/Home';
 import { Projects } from './pages/Projects';
 import { SettingsPage } from './pages/Settings';
-import { useStore } from './store';
+import { useStore, type View } from './store';
 
 export default function App() {
   // Página pública del cliente: /p/<token>
@@ -15,37 +20,92 @@ export default function App() {
   return <WorkshopApp />;
 }
 
+type Mod = 'home' | 'projects' | 'catalog' | 'favorites' | 'settings';
+const MODULES: { id: Mod; label: string; short: string; Icon: typeof IconHome }[] = [
+  { id: 'home', label: 'Inicio', short: 'Inicio', Icon: IconHome },
+  { id: 'projects', label: 'Proyectos', short: 'Proyectos', Icon: IconFolder },
+  { id: 'catalog', label: 'Catálogo', short: 'Catálogo', Icon: IconGrid },
+  { id: 'favorites', label: 'Favoritos', short: 'Favoritos', Icon: IconHeart },
+  { id: 'settings', label: 'Configuraciones', short: 'Ajustes', Icon: IconGear },
+];
+
+/** módulo activo del menú (el editor cuenta como Proyectos) */
+const activeOf = (v: View): Mod => (v.name === 'editor' ? 'projects' : v.name);
+
+export function useInstallButton() {
+  const { installed, install } = useInstall();
+  const [help, setHelp] = useState(false);
+  const onClick = async () => { if ((await install()) === 'manual') setHelp(true); };
+  const dialog = help ? (
+    <div className="modal-back" onClick={() => setHelp(false)}>
+      <div className="card modal pad stack" style={{ width: 'min(440px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+        <h2>Instalar Kanto 3D</h2>
+        <p style={{ margin: 0, lineHeight: 1.5 }}>{installHelp()}</p>
+        <p className="muted small" style={{ margin: 0 }}>Una vez instalada se abre como una app y funciona sin internet en el taller y en la obra.</p>
+        <button className="btn primary" onClick={() => setHelp(false)}>Entendido</button>
+      </div>
+    </div>
+  ) : null;
+  return { installed, onClick, dialog };
+}
+
 function WorkshopApp() {
   const view = useStore((s) => s.view);
   const go = useStore((s) => s.go);
   const theme = useStore((s) => s.theme);
-  const setTheme = useStore((s) => s.setTheme);
+  const workshop = useStore((s) => s.workshop);
+  const inst = useInstallButton();
+  const active = activeOf(view);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useEffect(() => { window.scrollTo(0, 0); }, [view.name]);
+
+  const initials = (workshop.name || 'Kanto').split(/\s+/).filter((w) => w.length > 2 || /^[A-ZÁÉÍÓÚ]/.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'K';
 
   return (
-    <div className="app">
+    <div className={`app ${view.name === 'editor' ? 'in-editor' : ''}`}>
       <CloudSync />
-      <header className="topbar">
-        <button className="btn ghost" style={{ padding: 0 }} onClick={() => go({ name: 'projects' })} aria-label="Inicio">
-          <Logo />
-        </button>
-        <nav>
-          <button className={`navbtn ${view.name !== 'settings' ? 'active' : ''}`} onClick={() => go({ name: 'projects' })}>Proyectos</button>
-          <button className={`navbtn ${view.name === 'settings' ? 'active' : ''}`} onClick={() => go({ name: 'settings' })}>Mis precios y taller</button>
+      <header className="gnav">
+        <nav className="gnav-links" aria-label="Módulos">
+          {MODULES.filter((m) => m.id !== 'settings').map((m) => (
+            <button key={m.id} className={`gnav-link ${active === m.id ? 'on' : ''}`} aria-current={active === m.id ? 'page' : undefined} onClick={() => go({ name: m.id })}>{m.label}</button>
+          ))}
         </nav>
-        <div className="spacer" />
-        <AccountButton />
-        <button className="btn sm ghost" onClick={() => go({ name: 'settings' })} title="Mis precios y taller">⚙︎</button>
-        <button className="btn sm" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} title="Cambiar tema">
-          {theme === 'light' ? '☾' : '☀︎'}<span className="hide-mobile">{theme === 'light' ? ' Oscuro' : ' Claro'}</span>
+        <button className="gnav-brand" onClick={() => go({ name: 'home' })} aria-label="Ir al inicio">
+          <LogoMark size={32} />
+          <span>KANTO</span>
         </button>
+        <div className="gnav-right">
+          <button className={`gnav-link hide-mobile ${active === 'settings' ? 'on' : ''}`} onClick={() => go({ name: 'settings' })}>Configuraciones</button>
+          {!inst.installed && <button className="btn sm outline-accent hide-mobile" onClick={inst.onClick}><IconDownload size={16} />Descargar app</button>}
+          <AccountButton />
+          <button className="avatar" onClick={() => go({ name: 'settings' })} title={workshop.name || 'Tu taller'} aria-label="Tu taller">
+            {workshop.logoDataUrl ? <img src={workshop.logoDataUrl} alt="" /> : initials}
+          </button>
+        </div>
       </header>
+      {view.name === 'home' && <Home />}
       {view.name === 'projects' && <Projects />}
-      {view.name === 'editor' && <Editor projectId={view.projectId} />}
+      {view.name === 'catalog' && <Catalog />}
+      {view.name === 'favorites' && <Favorites />}
+      {view.name === 'editor' && <Editor key={view.projectId} projectId={view.projectId} open={view.open} />}
       {view.name === 'settings' && <SettingsPage />}
+      {view.name !== 'editor' && (
+        <nav className="pillnav" aria-label="Menú principal">
+          {MODULES.map(({ id, short, Icon }) => {
+            const on = active === id;
+            return (
+              <button key={id} className={`pill ${on ? 'on' : ''}`} aria-label={short} aria-current={on ? 'page' : undefined} onClick={() => go({ name: id })}>
+                <Icon size={23} filled={on} />
+                {on && <span>{short}</span>}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+      {inst.dialog}
       <AuthModal />
     </div>
   );

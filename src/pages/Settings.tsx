@@ -17,16 +17,43 @@ export function SettingsPage() {
   };
 
   return (
-    <main className="page stack" style={{ gap: 18 }}>
-      <h1>Mis precios y taller</h1>
+    <main className="gpage">
+      <div className="ghead">
+        <div>
+          <div className="kicker">Mis precios y taller</div>
+          <h1>Configuraciones</h1>
+        </div>
+        <div className="row" style={{ gap: 8 }} role="group" aria-label="Tema de la app">
+          <span className="muted small">Tema</span>
+          <button className={`fchip ${s.theme === 'dark' ? 'on' : ''}`} style={{ height: 36 }} onClick={() => s.setTheme('dark')}>Oscuro</button>
+          <button className={`fchip ${s.theme === 'light' ? 'on' : ''}`} style={{ height: 36 }} onClick={() => s.setTheme('light')}>Claro</button>
+        </div>
+      </div>
 
       <section className="card pad stack">
         <h2>Tu taller</h2>
-        <p className="muted" style={{ margin: 0 }}>Aparece en los presupuestos que le envías al cliente.</p>
+        <p className="muted" style={{ margin: 0 }}>Aparece en los presupuestos que le envías al cliente. Los datos que dejes vacíos no salen en la cotización ni en el enlace del cliente.</p>
         <div className="grid3">
           <label className="field"><span>Nombre del taller</span><input className="input" value={workshop.name} onChange={(e) => s.setWorkshop({ ...workshop, name: e.target.value })} placeholder="Carpintería Martínez" /></label>
           <label className="field"><span>WhatsApp</span><input className="input" value={workshop.phone} onChange={(e) => s.setWorkshop({ ...workshop, phone: e.target.value })} placeholder="300 123 4567" /></label>
           <label className="field"><span>Ciudad</span><input className="input" value={workshop.city ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, city: e.target.value })} placeholder="Medellín" /></label>
+          <label className="field"><span>Dirección</span><input className="input" value={workshop.address ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, address: e.target.value })} placeholder="Cra. 50 # 30-20, barrio Belén" /></label>
+          <label className="field"><span>NIT (si lo tienes)</span><input className="input" value={workshop.nit ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, nit: e.target.value })} placeholder="900.123.456-7" /></label>
+          <label className="field"><span>Régimen</span>
+            <select className="input" value={workshop.taxRegime ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, taxRegime: e.target.value as typeof workshop.taxRegime })}>
+              <option value="">No mostrar</option>
+              <option value="iva">Responsable de IVA</option>
+              <option value="no_iva">No responsable de IVA</option>
+            </select>
+          </label>
+          <label className="field"><span>Correo</span><input className="input" type="email" value={workshop.email ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, email: e.target.value })} placeholder="taller@correo.com" /></label>
+          <label className="field"><span>Responsable</span><input className="input" value={workshop.contactName ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, contactName: e.target.value })} placeholder="Nombre de quien atiende" /></label>
+          <label className="field"><span>Página web</span><input className="input" value={workshop.website ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, website: e.target.value })} placeholder="www.mitaller.com" /></label>
+          <label className="field"><span>Redes sociales</span><input className="input" value={workshop.social ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, social: e.target.value })} placeholder="@mitaller en Instagram y Facebook" /></label>
+        </div>
+        <div className="grid2">
+          <label className="field"><span>Cuenta para pagos</span><textarea className="input" rows={2} value={workshop.payment ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, payment: e.target.value })} placeholder="Nequi 300 123 4567 · Bancolombia ahorros 123-456789-00 a nombre de…" /></label>
+          <label className="field"><span>Garantía</span><textarea className="input" rows={2} value={workshop.warranty ?? ''} onChange={(e) => s.setWorkshop({ ...workshop, warranty: e.target.value })} placeholder="1 año en herrajes y fabricación. No cubre humedad ni mal uso." /></label>
         </div>
         <div className="row">
           {workshop.logoDataUrl && <img src={workshop.logoDataUrl} alt="Logo" style={{ height: 44, borderRadius: 8 }} />}

@@ -173,6 +173,32 @@ export interface Workshop {
   phone: string;
   city?: string;
   logoDataUrl?: string;
+  // datos opcionales: solo salen en la cotización y en el enlace del cliente si están llenos
+  address?: string;
+  nit?: string;
+  email?: string;
+  contactName?: string; // responsable
+  payment?: string; // cuenta para pagos: Nequi, Daviplata o banco
+  taxRegime?: '' | 'iva' | 'no_iva';
+  warranty?: string; // texto de garantía
+  website?: string;
+  social?: string; // redes sociales
+}
+
+/** Favorito: guarda una COPIA del mueble o del proyecto (si cambias el original, el favorito no se daña) */
+export interface Favorite {
+  id: string;
+  kind: 'mueble' | 'proyecto';
+  name: string;
+  note?: string;
+  tags: string[];
+  source?: string; // de dónde salió: plantilla, diseño o proyecto
+  modules: CabinetModule[];
+  room?: Room;
+  countertop?: string;
+  uses: number;
+  lastUsedAt?: string;
+  createdAt: string;
 }
 
 export type ProjectStatus = 'borrador' | 'enviado' | 'aprobado' | 'en_corte' | 'en_armado' | 'instalado' | 'cancelado';
@@ -211,6 +237,7 @@ export interface Project {
   /** cómo se ve la veta en el mueble: vertical (a lo alto) u horizontal (a lo ancho) */
   grainLook?: 'vertical' | 'horizontal';
   referenceImage?: string; // foto o boceto de referencia (imagen reducida)
+  deliveryDate?: string; // fecha de entrega (AAAA-MM-DD)
   clientResponse?: ClientResponse | null;
   createdAt: string;
   updatedAt: string;
