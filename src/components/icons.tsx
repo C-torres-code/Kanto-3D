@@ -25,4 +25,6 @@ export const IconKitchen = (p: P) => svg('M3 5h18v5H3zM3 13h18v7H3zM12 13v7', p)
 export const IconCloset = (p: P) => svg('M5 3h14v18H5zM12 3v18M9 11v2M15 11v2', p);
 export const IconClock = (p: P) => svg('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2', p);
 export const IconTag = (p: P) => svg('M3 12V4h8l10 10-8 8zM7.5 7.5h.01', p);
+export const IconSun = (p: P) => svg('M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4', p);
+export const IconMoon = (p: P) => svg('M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z', p);
 export const IconClose = (p: P) => svg('M6 6l12 12M18 6 6 18', p);

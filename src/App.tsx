@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AccountButton, AuthModal } from './components/Account';
 import { CloudSync } from './components/CloudSync';
-import { IconFolder, IconGear, IconGrid, IconHeart, IconHome, IconDownload } from './components/icons';
+import { IconFolder, IconGear, IconGrid, IconHeart, IconHome, IconDownload, IconMoon, IconSun } from './components/icons';
 import { LogoMark } from './components/Logo';
 import { installHelp, useInstall } from './lib/install';
 import { Catalog } from './pages/Catalog';
@@ -53,6 +53,7 @@ function WorkshopApp() {
   const view = useStore((s) => s.view);
   const go = useStore((s) => s.go);
   const theme = useStore((s) => s.theme);
+  const setTheme = useStore((s) => s.setTheme);
   const workshop = useStore((s) => s.workshop);
   const inst = useInstallButton();
   const active = activeOf(view);
@@ -80,6 +81,9 @@ function WorkshopApp() {
         <div className="gnav-right">
           <button className={`gnav-link hide-mobile ${active === 'settings' ? 'on' : ''}`} onClick={() => go({ name: 'settings' })}>Configuraciones</button>
           {!inst.installed && <button className="btn sm outline-accent hide-mobile" onClick={inst.onClick}><IconDownload size={16} />Descargar app</button>}
+          <button className="themebtn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} title={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}>
+            {theme === 'dark' ? <IconSun size={19} /> : <IconMoon size={19} />}
+          </button>
           <AccountButton />
           <button className="avatar" onClick={() => go({ name: 'settings' })} title={workshop.name || 'Tu taller'} aria-label="Tu taller">
             {workshop.logoDataUrl ? <img src={workshop.logoDataUrl} alt="" /> : initials}
