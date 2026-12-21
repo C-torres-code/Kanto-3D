@@ -69,7 +69,7 @@ export const DEFAULT_PRICES: Prices = {
     estandar: { hinge: 4500, slidePair: 24000, handle: 9000, gasPiston: 18000, leg: 3500, cornerHinge: 15000 },
     premium: { hinge: 9500, slidePair: 52000, handle: 18000, gasPiston: 38000, leg: 6000, cornerHinge: 32000 },
   },
-  tierMarkup: { basico: 0, estandar: 10, premium: 25 },
+  tierMarkup: { sin_herrajes: 0, basico: 0, estandar: 10, premium: 25 },
   laborPercent: 100,
   extras: 0,
 };
@@ -86,13 +86,19 @@ export const DEFAULT_SETTINGS: Settings = {
   counterTopGap: 50,
 };
 
+/** gamas en el orden en que se ofrecen al cliente */
+export const TIERS = ['sin_herrajes', 'basico', 'estandar', 'premium'] as const;
+export const HARDWARE_TIERS = ['basico', 'estandar', 'premium'] as const;
+
 export const TIER_LABELS = {
+  sin_herrajes: 'Sin herrajes',
   basico: 'Básico',
   estandar: 'Estándar',
   premium: 'Premium',
 } as const;
 
 export const TIER_DESCRIPTIONS = {
+  sin_herrajes: 'Solo los muebles: melamina, cubrecanto y fabricación. Los herrajes van por cuenta del cliente',
   basico: 'Bisagras y correderas estándar',
   estandar: 'Herrajes de mejor calidad y tiradores de diseño',
   premium: 'Cierre suave en puertas y cajones, tiradores premium',
@@ -101,7 +107,7 @@ export const TIER_DESCRIPTIONS = {
 /** Completa precios y colores guardados con versiones anteriores de la app */
 export function normalizePrices(p: Partial<Prices> | undefined): Prices {
   const hardware = {} as Prices['hardware'];
-  for (const t of ['basico', 'estandar', 'premium'] as const) {
+  for (const t of HARDWARE_TIERS) {
     const saved = p?.hardware?.[t];
     hardware[t] = { ...DEFAULT_PRICES.hardware[t], ...(saved ?? {}) };
   }

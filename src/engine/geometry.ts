@@ -6,6 +6,8 @@ export const SLIDE_CLEARANCE = 13; // por lado
 const SHELF_SETBACK = 20; // estantes móviles retirados del frente
 const TRAVESANO = 100; // ancho de travesaños
 const INNER_DRAWER_SLOT = 180; // alto de cada cajón interno detrás de puertas
+/** la ranura del piso del cajón va a esta distancia del borde de abajo */
+export const DRAWER_GROOVE_FROM_EDGE = 15;
 const INNER_DRAWER_SETBACK = 25; // cajones internos retirados para que cierre la puerta
 const INNER_FRONT_GAP = 3; // luz entre el frente del cajón interno (con reborde) y los laterales
 const SLIDING_OVERLAP = 30; // traslape entre hojas corredizas
@@ -123,13 +125,20 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   const handles = m.handle !== 'sin';
   const t = board.thickness;
   const hasBack = m.back !== 'sin';
-  const bt = hasBack ? back.thickness : 0;
+  // fondo en ranura (alacenas): laterales, piso y techo van hasta la pared y el fondo entra en una ranura;
+  // con colgador de chaflán, la ranura se corre el grosor del tablero para que el colgador quepa detrás del fondo
+  const groove = hasBack && !!m.backGroove && m.kind !== 'bajo';
+  const cleat = groove && !!m.cleat;
+  const grooveIn = cleat ? t : 10; // de la cara de atrás del mueble a la cara de atrás del fondo
+  const gd = Math.min(8, Math.floor(t / 2)); // hondo de la ranura
+  const bt = groove ? grooveIn + back.thickness : hasBack ? back.thickness : 0; // donde empieza el espacio de adentro
+  const bc = groove ? 0 : bt; // donde empiezan laterales, piso y techo
   const g = settings.doorGap;
   const { width: W, height: H, depth: D } = m;
   const p = Math.max(0, m.plinth);
   const yb = p;
   const Hc = H - p;
-  const Dc = D - bt;
+  const Dc = D - bc;
   const Wi = W - 2 * t;
   const Hi = Hc - 2 * t;
   const y0 = yb + t;
@@ -141,7 +150,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   // corredizas por dentro: divisores, entrepaños y cajones se corren hacia atrás para que pasen las hojas
   const slidingIn = sliding > 0 && m.slidingMount === 'interna';
   const zIn = bt + (hasRails ? t : 0);
-  const DcIn = Dc - (hasRails ? t : 0) - (slidingIn ? SLIDE_IN_ZONE : 0);
+  const DcIn = D - bt - (hasRails ? t : 0) - (slidingIn ? SLIDE_IN_ZONE : 0);
 
   let n = 0;
   const add = (
@@ -181,15 +190,16 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   };
 
   // Estructura: los laterales van entre el piso y el techo, del mismo alto que los divisores
-  add('lateral', 'Lateral', [t, Hi, Dc], [0, y0, bt], 'board', { length: Hi, width: Dc, edges: E(true) });
-  add('lateral', 'Lateral', [t, Hi, Dc], [W - t, y0, bt], 'board', { length: Hi, width: Dc, edges: E(true) });
-  horizontal('piso', 'Piso', yb, bt, Dc, E(true));
+  const gName = (n: string) => (groove ? `${n} (con ranura para el fondo)` : n);
+  add('lateral', gName('Lateral'), [t, Hi, Dc], [0, y0, bc], 'board', { length: Hi, width: Dc, edges: E(true) });
+  add('lateral', gName('Lateral'), [t, Hi, Dc], [W - t, y0, bc], 'board', { length: Hi, width: Dc, edges: E(true) });
+  horizontal('piso', gName('Piso'), yb, bc, Dc, E(true));
   if (m.kind === 'bajo') {
     const tw = Math.min(TRAVESANO, Dc / 2);
     horizontal('travesano', 'Travesaño', H - t, D - tw, tw, E(true));
     horizontal('travesano', 'Travesaño', H - t, bt, tw, { l1: false, l2: false, a1: false, a2: false });
   } else {
-    horizontal('techo', 'Techo', H - t, bt, Dc, E(true));
+    horizontal('techo', gName('Techo'), H - t, bc, Dc, E(true));
   }
   // Travesaño delantero arriba: tapa la luz que queda sobre puertas y cajones
   const fullRail = hasFrontRail(m) && topGap > 0 && !!m.frontRailFull;
@@ -208,7 +218,21 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   if (p > 0 && m.plinthBoard !== false) {
     for (const [a, b] of splitSpan(0, W, joints, maxLen)) add('zocalo', 'Zócalo', [b - a, p, t], [a, 0, Math.max(bt, D - 50 - t)], 'board', { length: b - a, width: p, edges: E() });
   }
-  if (hasBack) {
+  if (groove) {
+    // fondo en ranura: una pieza entre laterales, piso y techo, más lo que entra en las ranuras (1 mm de holgura por lado)
+    const holes = sectionBackHoles(m, t);
+    const fw = Wi + 2 * gd - 2, fh = Hi + 2 * gd - 2;
+    for (const q of subtractRects({ x: t - gd + 1, y: y0 - gd + 1, w: fw, h: fh }, holes)) {
+      add('fondo', 'Fondo en ranura', [q.w, q.h, back.thickness], [q.x, q.y, grooveIn], 'back', { length: q.h, width: q.w, edges: E() });
+    }
+    if (cleat) {
+      // colgador de chaflán: una tira de ~200 mm cortada por la mitad a 45°; la mitad de arriba va en el mueble
+      // (entre los laterales, detrás del fondo) y la de abajo se atornilla a la pared: el mueble se cuelga en ella
+      const ch = Math.min(100, Math.max(60, Math.round(Hi / 4)));
+      add('travesano_trasero', 'Colgador de chaflán 45° (tira cortada por la mitad: una mitad va en el mueble, la otra en la pared)', [Wi, ch, t], [t, H - t - ch, 0], 'board', { length: Wi, width: ch * 2, edges: E() });
+      add('travesano_trasero', 'Colgador de chaflán 45° · mitad de la pared', [Wi - 4, ch, t], [t + 2, H - t - 2 * ch + t, -0.5], 'board', null);
+    }
+  } else if (hasBack) {
     // el fondo de 3 mm se parte en tiras verticales si no cabe en una hoja
     const bLong = Math.max(back.sheetLength, back.sheetWidth) - 2 * settings.trim;
     const bShort = Math.min(back.sheetLength, back.sheetWidth) - 2 * settings.trim;
@@ -245,11 +269,24 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     const slide = [...SLIDE_LENGTHS].reverse().find((s) => s <= depthAvail - 20);
     if (!slide) { warn('error', 'No hay fondo suficiente para correderas de cajón.'); return; }
     const zb = frontZ - slide;
-    add('cajon_lado', `Lateral de ${label}`, [t, bh, slide], [bx, by, zb], 'board', { length: slide, width: bh, edges: E(true) }, grp);
-    add('cajon_lado', `Lateral de ${label}`, [t, bh, slide], [bx + boxW - t, by, zb], 'board', { length: slide, width: bh, edges: E(true) }, grp);
-    add('cajon_frente_int', `Frente/trasera de ${label}`, [boxW - 2 * t, bh, t], [bx + t, by, frontZ - t], 'board', { length: boxW - 2 * t, width: bh, edges: E(true) }, grp);
-    add('cajon_frente_int', `Frente/trasera de ${label}`, [boxW - 2 * t, bh, t], [bx + t, by, zb], 'board', { length: boxW - 2 * t, width: bh, edges: E(true) }, grp);
-    add('cajon_fondo', `Piso de ${label}`, [boxW, Math.max(3, drawerBottomT), slide], [bx, by - Math.max(3, drawerBottomT), zb], 'back', { length: slide, width: boxW, edges: E() }, grp);
+    // piso del cajón: 'dentro' = del mismo tablero, por dentro de laterales y frente/trasera;
+    // 'ranura' = lámina de 3 mm metida en ranuras a 15 mm del borde de abajo, con refuerzo central si el cajón pasa de 550 mm
+    const ranura = settings.drawerBottom === 'ranura';
+    const rn = (n: string) => (ranura ? `${n} (ranura a ${DRAWER_GROOVE_FROM_EDGE} mm del borde)` : n);
+    const inW = boxW - 2 * t, inL = slide - 2 * t;
+    add('cajon_lado', rn(`Lateral de ${label}`), [t, bh, slide], [bx, by, zb], 'board', { length: slide, width: bh, edges: E(true) }, grp);
+    add('cajon_lado', rn(`Lateral de ${label}`), [t, bh, slide], [bx + boxW - t, by, zb], 'board', { length: slide, width: bh, edges: E(true) }, grp);
+    add('cajon_frente_int', rn(`Frente/trasera de ${label}`), [inW, bh, t], [bx + t, by, frontZ - t], 'board', { length: inW, width: bh, edges: E(true) }, grp);
+    add('cajon_frente_int', rn(`Frente/trasera de ${label}`), [inW, bh, t], [bx + t, by, zb], 'board', { length: inW, width: bh, edges: E(true) }, grp);
+    if (ranura) {
+      const gdd = Math.min(8, Math.floor(t / 2)); // hondo de la ranura (1 mm de holgura por lado)
+      const pw = inW + 2 * gdd - 2, pl = inL + 2 * gdd - 2;
+      const bT = Math.max(3, drawerBottomT);
+      add('cajon_fondo', `Piso de ${label} (lámina en ranura)`, [pw, bT, pl], [bx + t - gdd + 1, by + DRAWER_GROOVE_FROM_EDGE, zb + t - gdd + 1], 'back', { length: pl, width: pw, edges: E() }, grp);
+      if (boxW > 550) add('cajon_fondo', `Refuerzo central del piso de ${label}`, [t, DRAWER_GROOVE_FROM_EDGE, inL], [bx + boxW / 2 - t / 2, by, zb + t], 'board', { length: inL, width: DRAWER_GROOVE_FROM_EDGE, edges: E() }, grp);
+    } else {
+      add('cajon_fondo', `Piso de ${label}`, [inW, t, inL], [bx + t, by, zb + t], 'board', { length: inL, width: inW, edges: E() }, grp);
+    }
     hw.slidePairs += 1;
     hw.slideLengths[String(slide)] = (hw.slideLengths[String(slide)] || 0) + 1;
     return false;
@@ -408,13 +445,13 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
             if (outerH >= 60) {
               add('frente_cajon', 'Frente de cajón interno (dentro del cajón)', [cw - 2 * INNER_FRONT_GAP, ih, t], [x0 + INNER_FRONT_GAP, innerTop - ih, D - 2 - t], 'front', { length: cw - 2 * INNER_FRONT_GAP, width: ih, edges: ALL },
                 { id: `${gid}-in`, type: 'drawer', after: [gid] }).noHandle = true;
-              addDrawerBox({ id: `${gid}-in`, type: 'drawer', after: [gid] }, x0 + SLIDE_CLEARANCE, boxW, innerTop - ih + 15, ih - 30, D - 2 - t, Dc - t - 2, 'cajón interno');
-              addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, outerH, D, Dc, 'cajón');
+              addDrawerBox({ id: `${gid}-in`, type: 'drawer', after: [gid] }, x0 + SLIDE_CLEARANCE, boxW, innerTop - ih + 15, ih - 30, D - 2 - t, D - bt - t - 2, 'cajón interno');
+              addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, outerH, D, D - bt, 'cajón');
               inners++;
               continue;
             }
           }
-          addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, bh, D, Dc, 'cajón');
+          addDrawerBox(grp, x0 + SLIDE_CLEARANCE, boxW, by, bh, D, D - bt, 'cajón');
         }
         if (sec.inner && inners === 0) warn('aviso', 'Los cajones son muy bajos para llevar cajón interno: el frente debe medir unos 25 cm o más.');
       }

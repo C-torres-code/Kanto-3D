@@ -27,7 +27,7 @@ export interface SharedSnapshot {
   createdAt: string;
 }
 
-const TIERS: Tier[] = ['basico', 'estandar', 'premium'];
+const TIERS: Tier[] = ['sin_herrajes', 'basico', 'estandar', 'premium'];
 
 export function buildSnapshot(project: Project, catalog: Catalog, workshop: Workshop, colorIds: string[]): SharedSnapshot {
   const ids = [null, ...colorIds.filter((id) => catalog.boards.some((b) => b.id === id))];

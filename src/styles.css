@@ -145,7 +145,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sheet { margin-bottom: 16px; }
 .sheet svg { width: 100%; height: auto; display: block; border-radius: 8px; }
 
-.tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .tier { border: 1.5px solid var(--border); border-radius: 12px; padding: 10px; cursor: pointer; background: var(--surface-2); }
 .tier.on { border-color: var(--accent); background: var(--accent-soft); }
 .tier b { font-family: var(--display); font-size: 15px; display: block; margin-top: 2px; }

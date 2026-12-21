@@ -18,11 +18,19 @@ export function assemblySteps(m: CabinetModule, parts: Part[]): AssemblyStep[] {
   if (n('divisor') || n('estante_fijo')) steps.push({ title: 'Divisores y estantes fijos', detail: `Instala ${n('divisor') ? `${n('divisor')} divisor(es)` : ''}${n('divisor') && n('estante_fijo') ? ' y ' : ''}${n('estante_fijo') ? `${n('estante_fijo')} estante(s) fijo(s)` : ''} con 4 tornillos por lado, siguiendo el frente con medidas.` });
   steps.push(m.back === 'sin'
     ? { title: 'Escuadra', detail: 'Mide las dos diagonales de la caja: deben ser iguales. Este mueble no lleva fondo: asegura la escuadra con los travesaños o con escuadras metálicas.' }
+    : parts.some((p) => p.name === 'Fondo en ranura')
+      ? { title: 'Ranura y fondo', detail: 'Antes de armar, haz la ranura del fondo en laterales, piso y techo (marcados "con ranura" en la lista). Arma la caja con el fondo metido en las ranuras: así queda en escuadra sola.' }
     : parts.some((p) => p.role === 'fondo' && p.material === 'board')
       ? { title: 'Escuadra y fondo en melamina', detail: 'Mide las dos diagonales de la caja: deben ser iguales. El fondo es de la misma melamina: con la caja en escuadra, atorníllalo por detrás a los laterales, piso y techo cada 20 cm con tornillos de 4×50 mm.' }
       : { title: 'Escuadra y fondo', detail: 'Mide las dos diagonales de la caja: deben ser iguales. Con la caja en escuadra, clava o grapa el fondo cada 15 cm.' });
   if (m.plinth > 0) steps.push({ title: 'Patas y zócalo', detail: `Instala las patas niveladoras bajo el piso y nivela. El zócalo de ${m.plinth} mm va retirado 5 cm del frente, con clips o tornillos.` });
-  if (drawers) steps.push({ title: 'Cajones', detail: `Arma ${drawers} caja(s) de cajón: ancho exterior = hueco − 26 mm (13 mm por corredera). Monta las correderas a la misma altura en el mueble y en la caja, y luego atornilla el frente dejando 3 mm de luz.` });
+  if (drawers) {
+    const ranura = parts.some((p) => /lámina en ranura/.test(p.name));
+    const piso = ranura
+      ? 'El piso es de 3 mm y va metido en una ranura a 15 mm del borde de abajo de laterales y frente/trasera: haz las ranuras antes de armar. Los cajones de más de 550 mm llevan un refuerzo central debajo del piso, de adelante hacia atrás.'
+      : 'El piso es del mismo tablero y va por dentro de los laterales y del frente/trasera, atornillado desde los costados.';
+    steps.push({ title: 'Cajones', detail: `Arma ${drawers} caja(s) de cajón: ancho exterior = hueco − 26 mm (13 mm por corredera). ${piso} Monta las correderas a la misma altura en el mueble y en la caja, y luego atornilla el frente dejando 3 mm de luz.` });
+  }
   const fold = doors.find((d) => d.group?.type === 'fold');
   if (fold) {
     const nh = hingesForDoor(fold.size[1]);
@@ -41,7 +49,8 @@ export function assemblySteps(m: CabinetModule, parts: Part[]): AssemblyStep[] {
   if (n('tapa_ciega')) steps.push({ title: 'Tapa ciega de esquina', detail: 'Atornilla la tapa fija por dentro al lateral y al divisor; queda escondida detrás del mueble de la otra pared.' });
   if (n('relleno')) steps.push({ title: 'Relleno de esquina', detail: 'Fija el relleno al lateral del mueble con escuadras por dentro, al ras de las puertas, para que las puertas y tiradores de la esquina abran sin chocar.' });
   if (n('travesano_frontal')) steps.push({ title: 'Travesaño delantero', detail: 'Atornilla el travesaño delantero arriba entre los laterales, al ras del frente del mueble: tapa la luz que queda sobre las puertas y los cajones y sirve para fijar el mesón.' });
-  if (n('travesano_trasero')) steps.push({ title: 'Travesaños traseros', detail: 'Atornilla los travesaños traseros entre los laterales: sirven para colgar o fijar el mueble al muro.' });
+  if (parts.some((p) => /Colgador de chaflán/.test(p.name))) steps.push({ title: 'Colgador de chaflán', detail: 'Corta la tira del colgador por la mitad, a lo largo, con la sierra a 45°. Atornilla una mitad arriba entre los laterales, detrás del fondo, con el chaflán hacia abajo y hacia la pared. La otra mitad va atornillada a la pared, nivelada, con el chaflán hacia arriba: el mueble se cuelga encajando un chaflán en el otro.' });
+  if (parts.some((p) => p.role === 'travesano_trasero' && !/Colgador/.test(p.name))) steps.push({ title: 'Travesaños traseros', detail: 'Atornilla los travesaños traseros entre los laterales: sirven para colgar o fijar el mueble al muro.' });
   if (n('estante')) steps.push({ title: 'Estantes móviles', detail: `Coloca ${n('estante')} estante(s) sobre sus soportes (4 por estante).` });
   if (n('tubo')) steps.push({ title: 'Tubos de colgar', detail: 'Instala los soportes a 6 cm del techo del espacio y coloca el tubo cortado a la medida interior.' });
   if (m.handle !== 'sin' && (doors.length || drawers)) steps.push({ title: 'Tiradores', detail: 'Marca con plantilla y perfora a 5 mm. Pon los tiradores al final, cuando las puertas ya estén reguladas.' });

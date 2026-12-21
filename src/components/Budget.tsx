@@ -1,5 +1,5 @@
 import { contactLine, idLines, termLines } from '../lib/workshop-info';
-import { findBoard, formatMoney, TIER_DESCRIPTIONS, TIER_LABELS, type Project, type ProjectResult, type ProjectStatus, type Tier } from '../engine';
+import { findBoard, formatMoney, TIERS, TIER_DESCRIPTIONS, TIER_LABELS, type Project, type ProjectResult, type ProjectStatus, type Tier } from '../engine';
 import { useState } from 'react';
 import { budgetText, openWhatsApp } from '../lib/whatsapp';
 import { NumField } from './fields';
@@ -45,9 +45,9 @@ export function Budget({ project, result }: { project: Project; result: ProjectR
       </div>
 
       <div>
-        <div className="muted small" style={{ fontWeight: 700, marginBottom: 6 }}>Ofrece 3 opciones al cliente</div>
+        <div className="muted small" style={{ fontWeight: 700, marginBottom: 6 }}>Ofrece 4 opciones al cliente</div>
         <div className="tiers">
-          {(['basico', 'estandar', 'premium'] as Tier[]).map((t) => (
+          {TIERS.map((t) => (
             <button key={t} className={`tier ${t === tier ? 'on' : ''}`} style={{ textAlign: 'left' }} onClick={() => update(project.id, { tier: t })}>
               <span className="small muted" style={{ fontWeight: 700 }}>{TIER_LABELS[t]}</span>
               <b className="mono">{formatMoney(result.budgets[t].total, cur)}</b>

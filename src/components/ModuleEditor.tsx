@@ -165,8 +165,11 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
           <div className="stack" style={{ marginTop: 10 }}>
             <div className="grid2">
               <label className="field"><span>Fondo trasero (3 mm)</span>
-                <select className="input" value={m.back ?? 'completo'} onChange={(e) => set({ back: e.target.value as CabinetModule['back'] })}>
-                  <option value="completo">Lámina completa</option><option value="sin">Sin fondo</option>
+                <select className="input" value={m.back === 'sin' ? 'sin' : m.backGroove && m.kind !== 'bajo' ? 'ranura' : 'completo'}
+                  onChange={(e) => set(e.target.value === 'ranura' ? { back: 'completo', backGroove: true } : { back: e.target.value as CabinetModule['back'], backGroove: undefined, cleat: undefined })}>
+                  <option value="completo">Lámina clavada atrás</option>
+                  {m.kind !== 'bajo' && !m.corner && <option value="ranura">Lámina en ranura (ranura de fondo)</option>}
+                  <option value="sin">Sin fondo</option>
                 </select>
               </label>
               <label className="field"><span>Travesaños traseros</span>
@@ -179,6 +182,12 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
               <NumField label="Relleno izquierdo" suffix="mm" value={ex.fillerLeft ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerLeft: (v as number) || undefined })} />
               <NumField label="Relleno derecho" suffix="mm" value={ex.fillerRight ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerRight: (v as number) || undefined })} />
             </div>
+            {m.backGroove && m.back !== 'sin' && m.kind !== 'bajo' && !m.corner && (
+              <label className="check">
+                <input type="checkbox" checked={!!m.cleat} onChange={(e) => set({ cleat: e.target.checked || undefined })} />
+                Colgador de chaflán 45° (travesaño trasero de ~200 mm cortado por la mitad: una mitad va en el mueble y la otra en la pared, y el mueble se cuelga en ella)
+              </label>
+            )}
             {(m.kind === 'bajo' || ex.countertop) && (
               <>
                 <label className="check">

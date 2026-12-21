@@ -13,7 +13,7 @@ const Viewer3D = lazy(() => import('../components/Viewer3D').catch((e) => {
   if (Date.now() - last > 10_000) { sessionStorage.setItem('kanto-reload', String(Date.now())); window.location.reload(); }
   throw e;
 }));
-const TIERS: Tier[] = ['basico', 'estandar', 'premium'];
+const ALL_TIERS: Tier[] = ['sin_herrajes', 'basico', 'estandar', 'premium'];
 
 export function ClientPage({ token }: { token: string }) {
   const [state, setState] = useState<'loading' | 'ok' | 'notfound' | 'error'>('loading');
@@ -142,7 +142,7 @@ export function ClientPage({ token }: { token: string }) {
 
           <h3 style={{ marginTop: 8 }}>2. Elige la gama</h3>
           <div className="tiers">
-            {TIERS.map((t) => (
+            {ALL_TIERS.filter((t) => typeof option.totals[t] === 'number').map((t) => (
               <button key={t} className={`tier ${t === tier ? 'on' : ''}`} style={{ textAlign: 'left' }} onClick={() => setTier(t)} disabled={!!sent}>
                 <span className="small muted" style={{ fontWeight: 700 }}>{TIER_LABELS[t]}{t === snap.recommendedTier && ' · recomendada'}</span>
                 <b className="mono">{formatMoney(option.totals[t], cur)}</b>

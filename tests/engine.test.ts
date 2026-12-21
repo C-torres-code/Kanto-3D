@@ -1020,3 +1020,47 @@ test('horno: espacio de referencia, hueco en bajo con aviso de medidas, y lavapl
   assert.ok(sink && cook);
   assert.ok(sink.pos[0] + sink.size[0] <= cook.pos[0] + 1, 'no quedan uno sobre otro');
 });
+
+test('4 opciones: sin herrajes no cobra herrajes', () => {
+  const p = { ...newProject('x'), modules: [tpl('bajo-mixto')] };
+  const r = computeProject(p, catalog);
+  assert.ok(r.budgets.sin_herrajes, 'existe la opción sin herrajes');
+  assert.ok(r.budgets.sin_herrajes.total < r.budgets.basico.total);
+  assert.ok(!r.budgets.sin_herrajes.lines.some((l) => /Bisagras|Correderas|Tiradores|Patas/.test(l.label)));
+  assert.ok(r.budgets.sin_herrajes.lines.some((l) => /Hojas/.test(l.label)));
+});
+
+test('piso de cajón: por dentro del mismo tablero, o lámina en ranura a 15 mm con refuerzo si pasa de 550', () => {
+  const m = { ...tpl('bajo-mixto'), width: 1300, columns: [col([sec('cajones', 2)])] };
+  const dentro = buildModule(m, board, back, DEFAULT_SETTINGS).parts;
+  const piso = dentro.find((p) => p.role === 'cajon_fondo')!;
+  const lado = dentro.find((p) => p.role === 'cajon_lado')!;
+  assert.equal(piso.material, 'board');
+  assert.equal(piso.size[1], board.thickness, 'mismo grosor del tablero');
+  assert.ok(Math.abs(piso.pos[1] - lado.pos[1]) < 0.01, 'a ras del borde de abajo, por dentro');
+  assert.ok(piso.pos[0] >= lado.pos[0] + board.thickness - 0.01, 'entre los laterales');
+  const ranura = buildModule(m, board, back, { ...DEFAULT_SETTINGS, drawerBottom: 'ranura' }).parts;
+  const lam = ranura.find((p) => p.role === 'cajon_fondo' && /ranura/.test(p.name))!;
+  const ld = ranura.find((p) => p.role === 'cajon_lado')!;
+  assert.equal(lam.size[1], back.thickness);
+  assert.equal(Math.round(lam.pos[1] - ld.pos[1]), 15, 'a 15 mm del borde');
+  assert.ok(ranura.some((p) => /Refuerzo central/.test(p.name)), 'cajón ancho lleva refuerzo');
+  const narrow = buildModule({ ...m, width: 500 }, board, back, { ...DEFAULT_SETTINGS, drawerBottom: 'ranura' }).parts;
+  assert.ok(!narrow.some((p) => /Refuerzo central/.test(p.name)));
+});
+
+test('alacena con fondo en ranura y colgador de chaflán', () => {
+  const a = tpl('alacena-2p');
+  const g = buildModule({ ...a, backGroove: true }, board, back, DEFAULT_SETTINGS).parts;
+  const f = g.find((p) => p.role === 'fondo')!;
+  const lat = g.find((p) => p.role === 'lateral')!;
+  assert.equal(lat.pos[2], 0, 'los laterales llegan a la pared');
+  assert.equal(lat.size[2], a.depth);
+  assert.ok(f.pos[2] > 0 && f.name === 'Fondo en ranura');
+  assert.ok(f.size[0] > a.width - 2 * board.thickness, 'el fondo entra en las ranuras');
+  const c = buildModule({ ...a, backGroove: true, cleat: true }, board, back, DEFAULT_SETTINGS).parts;
+  const cl = c.filter((p) => /Colgador de chaflán/.test(p.name));
+  assert.equal(cl.length, 2, 'una mitad en el mueble y otra en la pared');
+  assert.equal(cl.filter((p) => p.cut).length, 1, 'se corta como una sola tira');
+  assert.ok(c.find((p) => p.role === 'fondo')!.pos[2] >= board.thickness, 'el fondo se corre para que quepa el colgador');
+});

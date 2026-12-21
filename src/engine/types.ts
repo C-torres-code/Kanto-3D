@@ -8,7 +8,9 @@ export type SectionKind = 'puertas' | 'cajones' | 'estantes' | 'abierto' | 'huec
 export type LaborMode = 'porcentaje' | 'metro' | 'fijo';
 export type BackType = 'completo' | 'sin';
 export type BackRails = 'ninguno' | 'arriba' | 'abajo' | 'ambos';
-export type Tier = 'basico' | 'estandar' | 'premium';
+/** gamas de la cotización: la primera es solo los muebles, sin herrajes */
+export type Tier = 'sin_herrajes' | 'basico' | 'estandar' | 'premium';
+export type HardwareTier = Exclude<Tier, 'sin_herrajes'>;
 
 export interface Board {
   id: string;
@@ -57,7 +59,7 @@ export interface Prices {
   slidingKitPerDoor: number; // ruedas y guías por hoja corrediza
   slidingRailPerMeter: number; // riel superior e inferior
   laborPerMeter: number; // mano de obra por metro lineal
-  hardware: Record<Tier, HardwarePrices>;
+  hardware: Record<HardwareTier, HardwarePrices>;
   tierMarkup: Record<Tier, number>; // % extra sobre la mano de obra según la gama
   laborPercent: number; // mano de obra + ganancia, % sobre materiales
   extras: number; // transporte, instalación, etc. (valor fijo)
@@ -73,6 +75,8 @@ export interface Settings {
   deliveryDays: number;
   currency: string;
   counterTopGap?: number; // luz bajo el mesón para puertas y cajones (mm)
+  /** cómo se arma el piso de los cajones: 'dentro' = del mismo material, por dentro de laterales y frente/trasera; 'ranura' = lámina de 3 mm en ranura a 15 mm del borde */
+  drawerBottom?: 'dentro' | 'ranura';
 }
 
 export interface Section {
@@ -133,6 +137,8 @@ export interface CabinetModule {
   slidingMount?: 'externa' | 'interna'; // rieles por fuera (delante del mueble) o por dentro (entre laterales)
   back?: BackType; // fondo trasero de 3 mm
   backRails?: BackRails; // travesaños traseros
+  backGroove?: boolean; // fondo de 3 mm metido en ranura (en vez de clavado atrás)
+  cleat?: boolean; // colgador de chaflán a 45° (va con el fondo en ranura): una mitad en el mueble y otra en la pared
   topGap?: number; // luz entre el borde superior y los frentes (mm); vacío = automático
   frontRail?: boolean; // travesaño delantero arriba (los frentes bajan); vacío = sí en muebles con mesón
   frontRailFull?: boolean; // travesaño delantero completo, de lateral a lateral (los divisores llevan destaje)

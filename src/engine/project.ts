@@ -1,4 +1,4 @@
-import { normalizePrices } from './catalog';
+import { normalizePrices, TIERS } from './catalog';
 import { addHardware, buildModule, emptyHardware } from './geometry';
 import { optimize, type OptimizerPiece } from './optimizer';
 import type {
@@ -120,7 +120,7 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
 
   const finishes = finishQuantities(project);
   const budgets = {} as Record<Tier, TierBudget>;
-  for (const tier of ['basico', 'estandar', 'premium'] as Tier[]) {
+  for (const tier of TIERS) {
     budgets[tier] = computeBudget(tier, plans, catalog, hardware, edgeMeters, prices, settings, finishes, project);
   }
 
@@ -152,7 +152,10 @@ function computeBudget(tier: Tier, plans: MaterialPlan[], catalog: Catalog, hw: 
     lines.push({ label: `Hojas ${plan.materialName}`, qty: plan.sheets.length, unit: 'hoja', unitPrice: mat.price, total: plan.sheets.length * mat.price });
   }
   if (edgeMeters > 0) lines.push({ label: 'Cubrecanto', qty: edgeMeters, unit: 'm', unitPrice: prices.edgePerMeter, total: Math.round(edgeMeters * prices.edgePerMeter) });
-  const h = prices.hardware[tier];
+  // "Sin herrajes": solo los muebles (no lleva bisagras, correderas, tiradores, soportes, pistones, kits, rieles ni patas)
+  const noHw = tier === 'sin_herrajes';
+  const h = prices.hardware[noHw ? 'basico' : tier];
+  if (noHw) hw = { ...hw, hinges: 0, cornerHinges: 0, slidePairs: 0, handles: 0, shelfSupports: 0, rails: 0, gasPistons: 0, slidingDoors: 0, slidingRail: 0, legs: 0 };
   if (hw.hinges) lines.push({ label: 'Bisagras', qty: hw.hinges, unit: 'und', unitPrice: h.hinge, total: hw.hinges * h.hinge });
   if (hw.cornerHinges) lines.push({ label: 'Bisagras esquineras', qty: hw.cornerHinges, unit: 'und', unitPrice: h.cornerHinge, total: hw.cornerHinges * h.cornerHinge });
   if (hw.slidePairs) lines.push({ label: 'Correderas (pares)', qty: hw.slidePairs, unit: 'par', unitPrice: h.slidePair, total: hw.slidePairs * h.slidePair });

@@ -1,5 +1,5 @@
 import { NumField } from '../components/fields';
-import { TIER_LABELS, uid, type Board, type HardwarePrices, type Tier } from '../engine';
+import { HARDWARE_TIERS, TIER_LABELS, uid, type Board, type HardwarePrices, type HardwareTier } from '../engine';
 import { useStore } from '../store';
 
 export function SettingsPage() {
@@ -7,7 +7,7 @@ export function SettingsPage() {
   const { workshop, boards, backs, prices, settings } = s;
 
   const setBoard = (id: string, patch: Partial<Board>) => s.setBoards(boards.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-  const setHw = (tier: Tier, patch: Partial<HardwarePrices>) => s.setPrices({ ...prices, hardware: { ...prices.hardware, [tier]: { ...prices.hardware[tier], ...patch } } });
+  const setHw = (tier: HardwareTier, patch: Partial<HardwarePrices>) => s.setPrices({ ...prices, hardware: { ...prices.hardware, [tier]: { ...prices.hardware[tier], ...patch } } });
 
   const onLogo = (f: File | undefined) => {
     if (!f) return;
@@ -110,7 +110,7 @@ export function SettingsPage() {
           <table className="tbl" style={{ minWidth: 900 }}>
             <thead><tr><th>Gama</th><th>Bisagra</th><th>Bisagra esquinera</th><th>Corredera (par)</th><th>Tirador</th><th>Gato hidráulico</th><th>Pata niveladora</th><th>% extra</th></tr></thead>
             <tbody>
-              {(['basico', 'estandar', 'premium'] as Tier[]).map((t) => (
+              {HARDWARE_TIERS.map((t) => (
                 <tr key={t}>
                   <td><b>{TIER_LABELS[t]}</b></td>
                   <td><NumField value={prices.hardware[t].hinge} max={1000000} onChange={(v) => setHw(t, { hinge: v as number })} /></td>
@@ -160,6 +160,12 @@ export function SettingsPage() {
           <NumField label="Validez del presupuesto" suffix="días" value={settings.validityDays} max={90} onChange={(v) => s.setSettings({ ...settings, validityDays: v as number })} />
           <NumField label="Tiempo de entrega" suffix="días" value={settings.deliveryDays} max={180} onChange={(v) => s.setSettings({ ...settings, deliveryDays: v as number })} />
         </div>
+        <label className="field"><span>Piso de los cajones</span>
+          <select className="input" value={settings.drawerBottom ?? 'dentro'} onChange={(e) => s.setSettings({ ...settings, drawerBottom: e.target.value as 'dentro' | 'ranura' })}>
+            <option value="dentro">Del mismo tablero, por dentro de laterales y frente/trasera</option>
+            <option value="ranura">Lámina de 3 mm en ranura a 15 mm del borde (con refuerzo central en cajones de más de 550 mm)</option>
+          </select>
+        </label>
         <div><button className="btn sm danger" onClick={() => { if (confirm('¿Volver a los precios y colores de ejemplo?')) s.resetCatalog(); }}>Restaurar valores de ejemplo</button></div>
       </section>
     </main>
