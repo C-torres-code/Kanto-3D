@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
+import { useMemo, useState } from 'react';
+import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type ColumnAppliance, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
 import { useCatalog, useStore } from '../store';
 import { NumField } from './fields';
 import { FrontView } from './FrontView';
@@ -44,6 +44,24 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
     <label className="check"><input type="checkbox" checked={!!ex[key]} onChange={(e) => setEx({ [key]: e.target.checked } as Partial<ModuleExtras>)} /> {label}</label>
   );
   const setCol = (i: number, c: Column) => setCols(m.columns.map((x, k) => (k === i ? c : x)));
+  const [colSel, setColSel] = useState(0);
+  const ci = Math.min(colSel, m.columns.length - 1);
+  const kitchenBase = m.kind === 'bajo' && !m.corner && !!ex.countertop;
+  const isOven = (s: Section) => s.kind === 'hueco' && /horno/i.test(s.label ?? '');
+  /** lavaplatos, estufa u horno en una columna (el lavaplatos no va con los otros dos) */
+  const toggleAppliance = (i: number, a: ColumnAppliance, on: boolean) => {
+    const c = m.columns[i];
+    let list = (c.appliances ?? []).filter((x) => x !== a);
+    if (on) list = a === 'lavaplatos' ? ['lavaplatos'] : [...list.filter((x) => x !== 'lavaplatos'), a];
+    let sections = c.sections;
+    const hadOven = sections.some(isOven);
+    if (list.includes('horno') && !hadOven) sections = [sec('cajones', 1, 'auto'), { ...sec('hueco', 1, 590), label: 'Horno' }];
+    if (!list.includes('horno') && hadOven) sections = [sec('puertas', 1)];
+    const width = list.includes('horno') && typeof c.width === 'number' && c.width < 560 ? 564 : c.width;
+    // si se escoge por columna, se quitan el lavaplatos y la estufa de todo el mueble para que no queden dos
+    const columns = m.columns.map((x, k) => (k === i ? { ...c, appliances: list.length ? list : undefined, sections, width } : x));
+    set({ columns, extras: { ...ex, sink: a === 'lavaplatos' ? false : ex.sink, cooktop: a === 'estufa' ? false : ex.cooktop } });
+  };
   const setSec = (i: number, j: number, s: Section) => setCol(i, { ...m.columns[i], sections: m.columns[i].sections.map((x, k) => (k === j ? s : x)) });
 
   return (
@@ -123,14 +141,17 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
       {m.kind === 'electro' ? (
         <label className="field"><span>Electrodoméstico</span>
           <select className="input" value={ex.appliance ?? 'nevera'} onChange={(e) => setEx({ appliance: e.target.value as ModuleExtras['appliance'] })}>
-            <option value="nevera">Nevera</option><option value="lavadora">Lavadora</option>
+            <option value="nevera">Nevera</option><option value="lavadora">Lavadora</option><option value="horno">Horno</option>
           </select>
         </label>
       ) : (
         <div className="row wrap" style={{ gap: 12 }}>
           {m.kind !== 'alto' && check('Mesón', 'countertop')}
-          {m.kind !== 'alto' && ex.countertop && check('Lavaplatos', 'sink')}
-          {m.kind !== 'alto' && ex.countertop && check('Estufa', 'cooktop')}
+          {m.kind !== 'alto' && ex.countertop && (m.columns.length <= 1 || !kitchenBase) && !m.columns[0]?.appliances?.length && check('Lavaplatos', 'sink')}
+          {m.kind !== 'alto' && ex.countertop && (m.columns.length <= 1 || !kitchenBase) && !m.columns[0]?.appliances?.length && check('Estufa', 'cooktop')}
+          {kitchenBase && m.columns.length === 1 && (
+            <label className="check"><input type="checkbox" checked={m.columns[0].sections.some(isOven)} onChange={(e) => toggleAppliance(0, 'horno', e.target.checked)} /> Horno empotrado</label>
+          )}
           {m.kind === 'alto' && check('Campana debajo', 'hood')}
           {check('Luz LED debajo', 'led')}
         </div>
@@ -238,19 +259,31 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
       </label>
 
       {m.kind !== 'electro' && (<>
-      <div className="row" style={{ marginTop: 6 }}>
-        <h3 className="grow">Columnas</h3>
-        <button className="btn sm" onClick={() => setCols([...m.columns, col([sec('puertas', 1)])])}>＋ Columna</button>
+      <h3 style={{ marginTop: 6 }}>Columnas</h3>
+      <div className="colpills" role="tablist" aria-label="Columnas del mueble">
+        {m.columns.map((c, i) => (
+          <button key={c.id} role="tab" aria-selected={i === ci} className={`colpill ${i === ci ? 'on' : ''}`} onClick={() => setColSel(i)} title={`Columna ${i + 1}`}>{i + 1}</button>
+        ))}
+        <button className="colpill add" onClick={() => { setCols([...m.columns, col([sec('puertas', 1)])]); setColSel(m.columns.length); }}>＋ Columna</button>
       </div>
       <p className="muted small" style={{ margin: 0 }}>De izquierda a derecha. Las partes de cada columna van de abajo hacia arriba. Deja el ancho o alto vacío para repartir automático.</p>
 
-      {m.columns.map((c, i) => (
+      {m.columns.map((c, i) => i !== ci ? null : (
         <div className="colbox" key={c.id}>
           <div className="row">
             <b className="grow">Columna {i + 1}</b>
+            <span className="muted small">Ancho</span>
             <div style={{ width: 90 }}><NumField value={c.width} allowAuto min={100} max={4000} onChange={(v) => setCol(i, { ...c, width: v })} /></div>
-            <button className="iconbtn" title="Quitar columna" disabled={m.columns.length === 1} onClick={() => setCols(m.columns.filter((_, k) => k !== i))}>✕</button>
+            <button className="iconbtn" title="Quitar columna" disabled={m.columns.length === 1} onClick={() => { setCols(m.columns.filter((_, k) => k !== i)); setColSel(Math.max(0, i - 1)); }}>✕</button>
           </div>
+          {kitchenBase && m.columns.length > 1 && (
+            <div className="row wrap small" style={{ gap: 12 }}>
+              <span className="muted">En esta columna va:</span>
+              {(['lavaplatos', 'estufa', 'horno'] as const).map((a) => (
+                <label key={a} className="check"><input type="checkbox" checked={a === 'horno' ? c.sections.some(isOven) : !!c.appliances?.includes(a)} onChange={(e) => toggleAppliance(i, a, e.target.checked)} /> {a === 'lavaplatos' ? 'Lavaplatos' : a === 'estufa' ? 'Estufa' : 'Horno'}</label>
+              ))}
+            </div>
+          )}
           <div className="secrow muted small" style={{ fontWeight: 700 }}><span>Parte</span><span>Cant.</span><span>Alto</span><span /></div>
           {c.sections.map((s, j) => (
             <div key={s.id} className="secrow">
@@ -262,7 +295,7 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
               )}
               <NumField value={s.height} allowAuto min={80} max={3000} onChange={(v) => setSec(i, j, { ...s, height: v })} />
               <button className="iconbtn" title="Quitar" onClick={() => setCol(i, { ...c, sections: c.sections.filter((_, k) => k !== j) })}>✕</button>
-              {(s.kind === 'puertas' || s.kind === 'abierto' || s.kind === 'cajones') && (
+              {(s.kind === 'puertas' || s.kind === 'abierto' || s.kind === 'cajones' || s.kind === 'estantes') && (
                 <div className="row wrap small muted" style={{ gridColumn: '1 / -1', gap: 10 }}>
                   {s.kind === 'puertas' && (
                     <label className="row" style={{ gap: 6 }}>Abre:
@@ -281,7 +314,10 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
                       <div style={{ width: 56 }}><NumField value={s.innerDrawers ?? 0} min={0} max={6} onChange={(v) => setSec(i, j, { ...s, innerDrawers: v as number })} /></div>
                     </label>
                   )}
-                  {s.kind !== 'cajones' && (
+                  {(s.kind === 'abierto' || s.kind === 'estantes') && m.back !== 'sin' && !m.corner && (
+                    <label className="check"><input type="checkbox" checked={!!s.noBack} onChange={(e) => setSec(i, j, { ...s, noBack: e.target.checked || undefined })} /> Sin fondo (se ve de lado a lado)</label>
+                  )}
+                  {s.kind !== 'cajones' && s.kind !== 'estantes' && (
                     <label className="row" style={{ gap: 6 }}>Tubos de colgar:
                       <div style={{ width: 56 }}><NumField value={s.rails ?? 0} min={0} max={2} onChange={(v) => setSec(i, j, { ...s, rails: v as number })} /></div>
                     </label>

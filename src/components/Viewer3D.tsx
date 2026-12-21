@@ -2,7 +2,7 @@ import { ContactShadows, Edges, Html, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, moduleLayout, partBoxes, DEFAULT_SETTINGS, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
+import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, moduleLayout, partBoxes, seeThroughRects, DEFAULT_SETTINGS, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
 import { marbleTexture, woodTexture } from '../lib/woodTexture';
 import { useStore } from '../store';
 
@@ -82,9 +82,16 @@ export default function Viewer3D(props: ViewerProps) {
   const size = b.max.clone().sub(b.min);
   const dist = Math.max(size.x, size.y, size.z, 1.2) * 1.45 + 0.9;
   const dark = theme === 'dark' && mode === 'dia';
-  const floorColor = mode === 'noche' ? '#3a3631' : dark ? '#2a3238' : '#e4dfd6';
-  const wallColor = mode === 'noche' ? '#2a2a2c' : dark ? '#232b31' : '#f3f0ea';
-  const bg = dark ? '#20292f' : L.bg;
+  const floorColor = mode === 'noche' ? '#3a3631' : dark ? '#2a2e33' : '#e4dfd6';
+  const wallColor = mode === 'noche' ? '#2a2a2c' : dark ? '#24282d' : '#f3f0ea';
+  const bg = dark ? '#181b1f' : L.bg;
+  // huecos de la pared detrás de los muebles sin fondo o de los espacios "sin fondo" (se ve de lado a lado)
+  const holes = useMemo(() => props.modules.flatMap((m) => {
+    const t = (props.boards.find((x) => x.id === m.boardId) ?? props.boards[0])?.thickness ?? 18;
+    const r = (m.position.rotY * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+    const w = (x: number, y: number) => new THREE.Vector3((m.position.x + x * c) * MM, (m.position.y + y) * MM, (m.position.z - x * s) * MM);
+    return seeThroughRects(m, t).map((q) => [w(q.x, q.y), w(q.x + q.w, q.y + q.h)] as [THREE.Vector3, THREE.Vector3]);
+  }), [props.modules, props.boards]);
   const ct = findCountertop(props.countertop);
 
   return (
@@ -105,7 +112,7 @@ export default function Viewer3D(props: ViewerProps) {
       <directionalLight position={[center.x - 3, 2, 2]} intensity={L.fill} />
       {L.lamp > 0 && <pointLight position={[center.x, 2.35, center.z + 0.6]} intensity={L.lamp * 3} distance={6} decay={1.6} color="#ffd59a" />}
 
-      <Room room={props.room} center={center} size={size} floorColor={floorColor} wallColor={wallColor} />
+      <Room room={props.room} center={center} size={size} floorColor={floorColor} wallColor={wallColor} holes={holes} />
       {mode !== 'noche' && <ContactShadows position={[center.x, 0.001, center.z]} scale={Math.max(6, size.x + 2, size.z + 2)} blur={2.4} opacity={0.35} far={2.5} />}
 
       <group scale={MM}>
@@ -139,7 +146,36 @@ export default function Viewer3D(props: ViewerProps) {
   );
 }
 
-function Room({ room, center, size, floorColor, wallColor }: { room?: Room; center: THREE.Vector3; size: THREE.Vector3; floorColor: string; wallColor: string }) {
+/** pared plana con huecos (donde un mueble no tiene fondo): centro, giro en Y, ancho y alto en metros */
+function Wall({ c, rotY, w, h, holes, color }: { c: [number, number, number]; rotY: number; w: number; h: number; holes: [THREE.Vector3, THREE.Vector3][]; color: string }) {
+  const geo = useMemo(() => {
+    const right = new THREE.Vector3(Math.cos(rotY), 0, -Math.sin(rotY));
+    const normal = new THREE.Vector3(Math.sin(rotY), 0, Math.cos(rotY));
+    const C = new THREE.Vector3(...c);
+    const shape = new THREE.Shape();
+    shape.moveTo(-w / 2, -h / 2); shape.lineTo(w / 2, -h / 2); shape.lineTo(w / 2, h / 2); shape.lineTo(-w / 2, h / 2); shape.lineTo(-w / 2, -h / 2);
+    let n = 0;
+    for (const [a, b] of holes) {
+      const la = a.clone().sub(C), lb = b.clone().sub(C);
+      if (Math.abs(la.dot(normal)) > 0.08 || Math.abs(lb.dot(normal)) > 0.08) continue; // ese mueble no está contra esta pared
+      const x1 = Math.max(-w / 2 + 0.005, Math.min(la.dot(right), lb.dot(right))), x2 = Math.min(w / 2 - 0.005, Math.max(la.dot(right), lb.dot(right)));
+      const y1 = Math.max(-h / 2 + 0.005, Math.min(la.y, lb.y)), y2 = Math.min(h / 2 - 0.005, Math.max(la.y, lb.y));
+      if (x2 - x1 < 0.02 || y2 - y1 < 0.02) continue;
+      const path = new THREE.Path();
+      path.moveTo(x1, y1); path.lineTo(x1, y2); path.lineTo(x2, y2); path.lineTo(x2, y1); path.lineTo(x1, y1);
+      shape.holes.push(path);
+      n++;
+    }
+    return n ? new THREE.ShapeGeometry(shape) : new THREE.PlaneGeometry(w, h);
+  }, [c[0], c[1], c[2], rotY, w, h, holes]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <mesh position={c} rotation-y={rotY} geometry={geo} receiveShadow>
+      <meshStandardMaterial color={color} roughness={1} side={THREE.FrontSide} />
+    </mesh>
+  );
+}
+
+function Room({ room, center, size, floorColor, wallColor, holes }: { room?: Room; center: THREE.Vector3; size: THREE.Vector3; floorColor: string; wallColor: string; holes: [THREE.Vector3, THREE.Vector3][] }) {
   const floorW = Math.max(8, size.x + 4);
   const floorD = Math.max(6, size.z + 4);
   const floor = (
@@ -152,10 +188,7 @@ function Room({ room, center, size, floorColor, wallColor }: { room?: Room; cent
     return (
       <>
         {floor}
-        <mesh position={[center.x, 1.5, -0.002]} receiveShadow>
-          <planeGeometry args={[floorW, 3]} />
-          <meshStandardMaterial color={wallColor} roughness={1} />
-        </mesh>
+        <Wall c={[center.x, 1.5, -0.002]} rotY={0} w={floorW} h={3} holes={holes} color={wallColor} />
       </>
     );
   }
@@ -165,14 +198,13 @@ function Room({ room, center, size, floorColor, wallColor }: { room?: Room; cent
   const C = room.walls.find((w) => w.id === 'C')?.length;
   const O = room.walls.find((w) => w.id === 'O')?.length;
   // las paredes solo se ven desde adentro: si la cámara está por fuera, no tapan los muebles
-  const mat = <meshStandardMaterial color={wallColor} roughness={1} side={THREE.FrontSide} />;
   return (
     <>
       {floor}
-      <mesh position={[A / 2, H / 2, -0.002]} receiveShadow><planeGeometry args={[A, H]} />{mat}</mesh>
-      {B && <mesh position={[A + 0.002, H / 2, (B * MM) / 2]} rotation-y={-Math.PI / 2} receiveShadow><planeGeometry args={[B * MM, H]} />{mat}</mesh>}
-      {C && <mesh position={[-0.002, H / 2, (C * MM) / 2]} rotation-y={Math.PI / 2} receiveShadow><planeGeometry args={[C * MM, H]} />{mat}</mesh>}
-      {O && room.depth && <mesh position={[(O * MM) / 2, H / 2, room.depth * MM + 0.002]} rotation-y={Math.PI} receiveShadow><planeGeometry args={[O * MM, H]} />{mat}</mesh>}
+      <Wall c={[A / 2, H / 2, -0.002]} rotY={0} w={A} h={H} holes={holes} color={wallColor} />
+      {B && <Wall c={[A + 0.002, H / 2, (B * MM) / 2]} rotY={-Math.PI / 2} w={B * MM} h={H} holes={holes} color={wallColor} />}
+      {C && <Wall c={[-0.002, H / 2, (C * MM) / 2]} rotY={Math.PI / 2} w={C * MM} h={H} holes={holes} color={wallColor} />}
+      {O && room.depth && <Wall c={[(O * MM) / 2, H / 2, room.depth * MM + 0.002]} rotY={Math.PI} w={O * MM} h={H} holes={holes} color={wallColor} />}
     </>
   );
 }
@@ -241,7 +273,7 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
   const isOpen = (g: NonNullable<Part['group']>): boolean => baseOpen(g) && (!g.after?.length || g.after.some((a) => { const o = byId.get(a); return !!o && baseOpen(o); }));
   // al cerrar algo se cierra lo que va detrás
   const dependents = (id: string) => groups.moving.filter((ps) => ps[0].group!.after?.includes(id)).map((ps) => ps[0].group!.id);
-  const decor = useMemo(() => moduleDecor(m, countertop), [m, countertop]);
+  const decor = useMemo(() => moduleDecor(m, countertop, board.thickness), [m, countertop, board.thickness]);
   const hardware = useMemo(() => {
     const fixed: Prim[] = [];
     const byGroup = new Map<string, Prim[]>();
@@ -278,6 +310,7 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
         <>
           <DimTag hidden={!showDims} at={[m.width / 2, m.height + 40, m.depth]} value={m.width} selected={selected} title="Ancho" onSave={onEdit && ((v) => onEdit({ width: v }))} />
           <DimTag hidden={!showDims} at={[m.width + 40, Math.max(0, m.plinth) + (m.height - Math.max(0, m.plinth)) / 2, m.depth]} value={m.height - Math.max(0, m.plinth)} selected={selected} title="Alto (sin la base)" onSave={onEdit && ((v) => onEdit({ height: v + Math.max(0, m.plinth) }))} />
+          <DimTag hidden={!showDims} at={[m.corner?.side === 'right' ? -40 : m.width + 40, m.height + 40, m.depth / 2]} value={m.depth} selected={selected} title="Fondo" onSave={onEdit && ((v) => onEdit({ depth: v }))} />
           {m.corner && (
             <DimTag hidden={!showDims} at={[m.corner.side === 'right' ? m.width - m.depth / 2 : m.depth / 2, m.height + 40, m.corner.length]} value={m.corner.length} selected={selected} title="Largo en la otra pared" onSave={onEdit && ((v) => onEdit({ corner: { ...m.corner!, length: v } }))} />
           )}

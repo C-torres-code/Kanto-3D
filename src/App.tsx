@@ -76,7 +76,7 @@ function WorkshopApp() {
         </nav>
         <button className="gnav-brand" onClick={() => go({ name: 'home' })} aria-label="Ir al inicio">
           <LogoMark size={32} />
-          <span>KANTO</span>
+          <span>KANTO<span className="b3d">3D</span></span>
         </button>
         <div className="gnav-right">
           <button className={`gnav-link hide-mobile ${active === 'settings' ? 'on' : ''}`} onClick={() => go({ name: 'settings' })}>Configuraciones</button>

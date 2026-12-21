@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, moduleLayout, hardwarePrims, partBoxes, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, moduleLayout, hardwarePrims, partBoxes, seeThroughRects, subtractRects, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -987,4 +987,36 @@ test('travesaño delantero completo: de lateral a lateral y divisores con destaj
   // los frentes bajan con el alto del travesaño
   const topFront = Math.max(...full.filter((p) => p.role === 'puerta' || p.role === 'frente_cajon').map((p) => p.pos[1] + p.size[1]));
   assert.ok(topFront <= base.height - 70 + 0.5, 'los frentes empiezan 70 mm más abajo');
+});
+
+test('espacios sin fondo: el fondo se recorta y se ve de lado a lado', () => {
+  const m = tpl('closet-vestier');
+  const full = buildModule(m, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'fondo');
+  const open = { ...m, columns: m.columns.map((c, i) => (i === 1 ? { ...c, sections: c.sections.map((s) => ({ ...s, noBack: true })) } : c)) };
+  const cut = buildModule(open, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'fondo');
+  const area = (ps: typeof full) => ps.reduce((s, p) => s + p.size[0] * p.size[1], 0);
+  assert.ok(area(cut) < area(full) * 0.8, 'se quita el fondo de esa columna');
+  assert.ok(cut.every((p) => p.size[0] >= 40 && p.size[1] >= 40), 'sin tiras delgadas');
+  assert.equal(seeThroughRects(open, board.thickness).length, 1);
+  assert.equal(seeThroughRects(m, board.thickness).length, 0);
+  assert.ok(seeThroughRects({ ...m, back: 'sin' }, board.thickness).length >= 3, 'sin fondo: todo el mueble');
+  const r = subtractRects({ x: 0, y: 0, w: 1000, h: 1000 }, [{ x: 200, y: 200, w: 300, h: 300 }]);
+  assert.equal(r.reduce((s, q) => s + q.w * q.h, 0), 1000 * 1000 - 300 * 300);
+});
+
+test('horno: espacio de referencia, hueco en bajo con aviso de medidas, y lavaplatos/estufa por columna', () => {
+  const h = TEMPLATES.find((t) => t.id === 'horno')!.make();
+  assert.equal(h.kind, 'electro');
+  assert.deepEqual([h.width, h.height], [594, 594]);
+  assert.ok(moduleDecor(h, { color: '#fff', pattern: 'liso' }).some((p) => p.name === 'Horno'));
+  const torre = tpl('torre-horno');
+  assert.ok(moduleDecor(torre, { color: '#fff', pattern: 'liso' }, 18).some((p) => p.name === 'Horno'), 'la torre dibuja el horno');
+  assert.equal(buildModule(torre, board, back, DEFAULT_SETTINGS).warnings.filter((w) => w.level === 'error').length, 0);
+  const narrow = { ...tpl('bajo-mixto'), columns: [col([sec('cajones', 1, 'auto'), { ...sec('hueco', 1, 590), label: 'Horno' }], 450), col([sec('puertas', 1)])] };
+  assert.ok(buildModule(narrow, board, back, DEFAULT_SETTINGS).warnings.some((w) => /560 a 568/.test(w.message)), 'avisa que el hueco es angosto');
+  const two = { ...tpl('bajo-mixto'), extras: { countertop: true }, columns: [{ ...col([sec('puertas', 1)], 'auto'), appliances: ['lavaplatos' as const] }, { ...col([sec('cajones', 2)], 'auto'), appliances: ['estufa' as const] }] };
+  const d = moduleDecor(two, { color: '#fff', pattern: 'liso' }, 18);
+  const sink = d.find((p) => p.name === 'Lavaplatos')!, cook = d.find((p) => p.name === 'Estufa')!;
+  assert.ok(sink && cook);
+  assert.ok(sink.pos[0] + sink.size[0] <= cook.pos[0] + 1, 'no quedan uno sobre otro');
 });

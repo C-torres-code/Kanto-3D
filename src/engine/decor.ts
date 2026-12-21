@@ -1,7 +1,8 @@
 // Accesorios y acabados que se dibujan pero no se cortan: mesón, lavaplatos, estufa,
 // campana, LED, electrodomésticos, butacos y puertas de vidrio. Coordenadas locales del módulo (mm).
-import { hingesForDoor, pistonsForDoor, SLIDE_CLEARANCE } from './geometry';
-import type { CabinetModule, Part } from './types';
+import { DEFAULT_SETTINGS } from './catalog';
+import { hingesForDoor, moduleLayout, pistonsForDoor, SLIDE_CLEARANCE } from './geometry';
+import type { Board, CabinetModule, Part } from './types';
 
 export interface Prim {
   name: string;
@@ -20,7 +21,46 @@ export interface Prim {
 
 export const COUNTERTOP_T = 30;
 
-export function moduleDecor(m: CabinetModule, countertop: { color: string; pattern: 'liso' | 'marmol' | 'madera' }): Prim[] {
+/** Horno empotrable de 60 cm: frente de 594 × 595 (tablero arriba, puerta de vidrio y manija), cuerpo de 548 de fondo */
+export function ovenPrims(x: number, y: number, w: number, h: number, frontZ: number, depth = 548, inner = w): Prim[] {
+  const fw = Math.min(594, w), fh = Math.min(595, h);
+  const bw = Math.max(10, Math.min(fw - 34, inner - 8)), bd = Math.max(40, depth - 22);
+  const cx = x + (w - fw) / 2;
+  const panel = Math.min(90, fh * 0.16);
+  return [
+    { name: 'Horno', size: [bw, Math.max(10, fh - 10), bd], pos: [x + (w - bw) / 2, y + 5, frontZ - 22 - bd], color: '#2a2c2f', metal: true },
+    { name: 'Horno · tablero', size: [fw, panel, 22], pos: [cx, y + fh - panel, frontZ - 22], color: '#3a3d41', metal: true },
+    { name: 'Horno · perilla', size: [40, 40, 14], pos: [cx + fw * 0.18, y + fh - panel / 2 - 20, frontZ], color: '#c9ccd0', metal: true, shape: 'cyl', rot: [Math.PI / 2, 0, 0] },
+    { name: 'Horno · perilla', size: [40, 40, 14], pos: [cx + fw * 0.78, y + fh - panel / 2 - 20, frontZ], color: '#c9ccd0', metal: true, shape: 'cyl', rot: [Math.PI / 2, 0, 0] },
+    { name: 'Horno · pantalla', size: [fw * 0.3, panel * 0.38, 4], pos: [cx + fw * 0.35, y + fh - panel * 0.69, frontZ], color: '#0d0f10', emissive: '#ff8a3d' },
+    { name: 'Horno · puerta', size: [fw, fh - panel, 22], pos: [cx, y, frontZ - 22], color: '#141517', metal: true },
+    { name: 'Horno · vidrio', size: [fw * 0.72, (fh - panel) * 0.55, 3], pos: [cx + fw * 0.14, y + (fh - panel) * 0.18, frontZ], color: '#2e3338', opacity: 0.85 },
+    { name: 'Horno · manija', size: [fw * 0.8, 18, 22], pos: [cx + fw * 0.1, y + fh - panel - 46, frontZ + 10], color: '#c9ccd0', metal: true },
+  ];
+}
+
+const sinkPrims = (x0: number, w: number, top: number, D: number): Prim[] => {
+  const sw = Math.min(760, w - 140);
+  const cx = x0 + w / 2;
+  if (sw < 200) return [];
+  return [
+    { name: 'Lavaplatos', size: [sw, 4, 420], pos: [cx - sw / 2, top, D - 500], color: '#a9b0b5', metal: true },
+    { name: 'Grifería', size: [28, 320, 28], pos: [cx - 14, top, D - 560], color: '#202224', metal: true },
+    { name: 'Grifería', size: [28, 28, 200], pos: [cx - 14, top + 292, D - 560], color: '#202224', metal: true },
+  ];
+};
+
+const cooktopPrims = (x0: number, w: number, top: number, D: number): Prim[] => {
+  const cw = Math.min(600, w - 100);
+  if (cw < 250) return [];
+  const cx = x0 + (w - cw) / 2;
+  const cz = D - 560;
+  const out: Prim[] = [{ name: 'Estufa', size: [cw, 6, 500], pos: [cx, top, cz], color: '#17181a' }];
+  for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) out.push({ name: 'Quemador', size: [150, 3, 150], pos: [cx + 50 + i * (cw - 250), top + 6, cz + 50 + j * 250], color: '#3b3d40', shape: 'cyl' });
+  return out;
+};
+
+export function moduleDecor(m: CabinetModule, countertop: { color: string; pattern: 'liso' | 'marmol' | 'madera' }, thickness = 18): Prim[] {
   const out: Prim[] = [];
   const x = m.extras ?? {};
   const W = m.width;
@@ -28,6 +68,7 @@ export function moduleDecor(m: CabinetModule, countertop: { color: string; patte
   const D = m.depth;
 
   if (m.kind === 'electro') {
+    if (x.appliance === 'horno') return ovenPrims(0, 0, W, H, D, D - 12);
     if (x.appliance === 'lavadora') {
       out.push({ name: 'Lavadora', size: [W - 20, Math.min(H, 850), D - 40], pos: [10, 0, 20], color: '#f1f2f3' });
       out.push({ name: 'Puerta lavadora', size: [Math.min(320, W - 140), Math.min(320, W - 140), 12], pos: [(W - Math.min(320, W - 140)) / 2, 320, D - 20], color: '#5c6670', metal: true, shape: 'cyl' });
@@ -49,21 +90,15 @@ export function moduleDecor(m: CabinetModule, countertop: { color: string; patte
       out.push({ name: 'Mesón', size: [D + 20, COUNTERTOP_T, m.corner.length - D - 20], pos: [lx, H, D + 20], color: countertop.color, texture: countertop.pattern === 'liso' ? undefined : countertop.pattern });
     }
     const top = H + COUNTERTOP_T;
-    if (x.sink) {
-      const sw = Math.min(760, W - 140);
-      out.push({ name: 'Lavaplatos', size: [sw, 4, 420], pos: [(W - sw) / 2, top, D - 500], color: '#a9b0b5', metal: true });
-      out.push({ name: 'Grifería', size: [28, 320, 28], pos: [W / 2 - 14, top, D - 560], color: '#202224', metal: true });
-      out.push({ name: 'Grifería', size: [28, 28, 200], pos: [W / 2 - 14, top + 292, D - 560], color: '#202224', metal: true });
-    }
-    if (x.cooktop) {
-      const cw = Math.min(600, W - 100);
-      const cx = (W - cw) / 2;
-      const cz = D - 560;
-      out.push({ name: 'Estufa', size: [cw, 6, 500], pos: [cx, top, cz], color: '#17181a' });
-      for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-        out.push({ name: 'Quemador', size: [150, 3, 150], pos: [cx + 50 + i * (cw - 250), top + 6, cz + 50 + j * 250], color: '#3b3d40', shape: 'cyl' });
-      }
-    }
+    // por columna (muebles de varias columnas): lavaplatos o estufa sobre la columna escogida
+    const lay = m.columns.some((c) => c.appliances?.length) ? moduleLayout(m, { thickness } as Board, DEFAULT_SETTINGS) : null;
+    const perCol = lay ? m.columns.map((c, i) => ({ c, l: lay.columns[i] })).filter((z) => z.l) : [];
+    const colSink = perCol.filter((z) => z.c.appliances?.includes('lavaplatos'));
+    const colCook = perCol.filter((z) => z.c.appliances?.includes('estufa'));
+    if (x.sink && !colSink.length) out.push(...sinkPrims(0, W, top, D));
+    for (const z of colSink) out.push(...sinkPrims(z.l.x0, z.l.width, top, D));
+    if (x.cooktop && !colCook.length) out.push(...cooktopPrims(0, W, top, D));
+    for (const z of colCook) out.push(...cooktopPrims(z.l.x0, z.l.width, top, D));
     if ((x.overhang ?? 0) >= 250) {
       // butacos para la barra
       const n = Math.max(1, Math.floor(W / 550));
@@ -73,6 +108,15 @@ export function moduleDecor(m: CabinetModule, countertop: { color: string; patte
         out.push({ name: 'Butaco', size: [30, 650, 30], pos: [sx + 185, 0, -over - 55], color: '#1f1f1f', metal: true });
       }
     }
+  }
+
+  // horno empotrado: en el hueco marcado "Horno" (torre o bajo)
+  if (!m.corner && m.columns.some((c) => c.sections.some((s) => s.kind === 'hueco' && /horno/i.test(s.label ?? '')))) {
+    const lay = moduleLayout(m, { thickness } as Board, DEFAULT_SETTINGS);
+    lay?.columns.forEach((cl, i) => m.columns[i]?.sections.forEach((s, j) => {
+      const sl = cl.sections[j];
+      if (s.kind === 'hueco' && /horno/i.test(s.label ?? '') && sl) out.push(...ovenPrims(cl.x0 - thickness + 2, sl.y0, cl.width + 2 * thickness - 4, sl.height + thickness, D + thickness, 548, cl.width));
+    }));
   }
 
   if (x.hood) {

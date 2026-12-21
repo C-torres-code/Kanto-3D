@@ -88,6 +88,7 @@ export interface Section {
   innerDrawers?: number; // cajones internos detrás de las puertas
   inner?: boolean; // cajones: cajón interno dentro del cajón (el frente de afuera tapa los dos)
   innerAt?: number[]; // en cuáles cajones va el interno (0 = el de abajo); sin esto, en todos
+  noBack?: boolean; // espacio abierto o estantes sin fondo: se ve de lado a lado
 }
 
 /** Acabados y accesorios visibles (no se cortan de la hoja) */
@@ -97,16 +98,20 @@ export interface ModuleExtras {
   cooktop?: boolean; // estufa / parrilla
   hood?: boolean; // campana
   led?: boolean; // tira LED bajo el mueble
-  appliance?: 'nevera' | 'lavadora'; // solo para muebles tipo 'electro'
+  appliance?: 'nevera' | 'lavadora' | 'horno'; // solo para muebles tipo 'electro'
   overhang?: number; // vuelo del mesón hacia adelante (barra de isla)
   fillerLeft?: number; // relleno de esquina a la izquierda (mm)
   fillerRight?: number; // relleno de esquina a la derecha (mm)
 }
 
+/** Lo que va en una columna de un bajo de cocina */
+export type ColumnAppliance = 'lavaplatos' | 'estufa' | 'horno';
+
 export interface Column {
   id: string;
   width: number | 'auto'; // ancho libre interno
   sections: Section[]; // de abajo hacia arriba
+  appliances?: ColumnAppliance[]; // bajos de cocina: lavaplatos, estufa u horno en esta columna
 }
 
 export interface CabinetModule {

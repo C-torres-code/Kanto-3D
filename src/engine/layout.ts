@@ -209,7 +209,7 @@ function towerAndFridge(ctx: Ctx, wall: WallId, start: number, o: KitchenOptions
     x += o.fridge;
   }
   if (o.tower) {
-    place(ctx, wall, x, mod(ctx, 'torre', 'Torre horno', 600, Math.min(towerH, o.height), TOWER_D, [sec('cajones', 2, 520), sec('hueco', 1, 580, { label: 'Horno' }), sec('hueco', 1, 400, { label: 'Microondas' }), sec('puertas', 1)]));
+    place(ctx, wall, x, mod(ctx, 'torre', 'Torre horno', 600, Math.min(towerH, o.height), TOWER_D, [sec('cajones', 2, 520), sec('hueco', 1, 590, { label: 'Horno' }), sec('hueco', 1, 400, { label: 'Microondas' }), sec('puertas', 1)]));
     x += 600;
   }
   return x - start;

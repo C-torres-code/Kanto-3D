@@ -1,4 +1,5 @@
 import type { BackBoard, Board, CabinetModule, Edges, HardwareCount, Part, PartRole, Settings, Warning } from './types';
+import { DEFAULT_SETTINGS } from './catalog';
 
 export const SLIDE_LENGTHS = [250, 300, 350, 400, 450, 500, 550];
 export const SLIDE_CLEARANCE = 13; // por lado
@@ -215,9 +216,13 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     const rows = bh > bLong ? Math.ceil(bh / bLong) : 1;
     const rowH = bh / rows;
     const maxW = rowH <= bShort ? bLong : bShort;
+    // espacios abiertos "sin fondo": se recorta el fondo ahí (las tiras que quedan muy delgadas no se cortan)
+    const holes = sectionBackHoles(m, t);
     for (let r = 0; r < rows; r++) {
       for (const [a, b] of splitSpan(2, W - 2, joints, maxW)) {
-        add('fondo', 'Fondo', [b - a, rowH, bt], [a, yb + 2 + r * rowH, 0], 'back', { length: rowH, width: b - a, edges: E() });
+        for (const q of subtractRects({ x: a, y: yb + 2 + r * rowH, w: b - a, h: rowH }, holes)) {
+          add('fondo', 'Fondo', [q.w, q.h, bt], [q.x, q.y, 0], 'back', { length: q.h, width: q.w, edges: E() });
+        }
       }
     }
   }
@@ -448,7 +453,17 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     if (pw > 1200) warn('aviso', `Hojas corredizas de ${Math.round(pw)} mm: muy anchas, agrega una hoja más.`);
   }
 
-  if (!board.rh && (m.extras?.sink || /lavaplatos|lavamanos|baño/i.test(m.name))) {
+  // horno empotrado: hueco de 560 a 568 mm de ancho y 585 a 600 mm de alto (horno de 60 cm)
+  const ovenLay = m.columns.some((c) => c.sections.some((s) => s.kind === 'hueco' && /horno/i.test(s.label ?? ''))) ? moduleLayout(m, board, settings) : null;
+  ovenLay?.columns.forEach((cl, i) => m.columns[i]?.sections.forEach((s, j) => {
+    const sl = cl.sections[j];
+    if (!sl || s.kind !== 'hueco' || !/horno/i.test(s.label ?? '')) return;
+    if (cl.width < 560) warn('error', `El hueco del horno mide ${Math.round(cl.width)} mm de ancho: un horno de 60 cm necesita de 560 a 568 mm. Ensancha esa columna.`);
+    else if (cl.width > 580) warn('aviso', `El hueco del horno mide ${Math.round(cl.width)} mm de ancho: lo normal es 560 a 568 mm; quedaría luz a los lados del horno.`);
+    if (sl.height < 585) warn('error', `El hueco del horno mide ${Math.round(sl.height)} mm de alto: un horno de 60 cm necesita de 585 a 600 mm.`);
+    if (D - bt < 550) warn('aviso', `El horno necesita unos 550 mm de fondo libre; este mueble tiene ${Math.round(D - bt)} mm.`);
+  }));
+  if (!board.rh && (m.extras?.sink || m.columns.some((c) => c.appliances?.includes('lavaplatos')) || /lavaplatos|lavamanos|baño/i.test(m.name))) {
     warn('aviso', 'Lleva agua cerca: usa melamina RH (resistente a la humedad) en el cuerpo.');
   }
 
@@ -654,6 +669,60 @@ export function moduleLayout(m: CabinetModule, board: Board, settings: Settings)
       return col;
     }),
   };
+}
+
+export interface Rect { x: number; y: number; w: number; h: number }
+
+/** quita los huecos a un rectángulo; descarta las tiras de menos de 40 mm */
+export function subtractRects(r: Rect, holes: Rect[], min = 40): Rect[] {
+  let pieces: Rect[] = [r];
+  for (const hl of holes) {
+    const next: Rect[] = [];
+    for (const p of pieces) {
+      const x1 = Math.max(p.x, hl.x), x2 = Math.min(p.x + p.w, hl.x + hl.w);
+      const y1 = Math.max(p.y, hl.y), y2 = Math.min(p.y + p.h, hl.y + hl.h);
+      if (x2 <= x1 || y2 <= y1) { next.push(p); continue; }
+      if (y1 > p.y) next.push({ x: p.x, y: p.y, w: p.w, h: y1 - p.y }); // abajo
+      if (y2 < p.y + p.h) next.push({ x: p.x, y: y2, w: p.w, h: p.y + p.h - y2 }); // arriba
+      if (x1 > p.x) next.push({ x: p.x, y: y1, w: x1 - p.x, h: y2 - y1 }); // izquierda
+      if (x2 < p.x + p.w) next.push({ x: x2, y: y1, w: p.x + p.w - x2, h: y2 - y1 }); // derecha
+    }
+    pieces = next;
+  }
+  return pieces.filter((p) => p.w >= min && p.h >= min).map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(p.w * 10) / 10, h: Math.round(p.h * 10) / 10 }));
+}
+
+/** zonas del fondo que se quitan: espacios abiertos o estantes marcados "sin fondo" (hasta la mitad del divisor o entrepaño de al lado) */
+function sectionBackHoles(m: CabinetModule, t: number): Rect[] {
+  if (!m.columns.some((c) => c.sections.some((s) => s.noBack))) return [];
+  const lay = moduleLayout(m, { thickness: t } as Board, DEFAULT_SETTINGS);
+  if (!lay) return [];
+  const out: Rect[] = [];
+  lay.columns.forEach((cl, i) => m.columns[i]?.sections.forEach((s, j) => {
+    const sl = cl.sections[j];
+    if (s.noBack && (s.kind === 'abierto' || s.kind === 'estantes') && sl) out.push({ x: cl.x0 - t / 2, y: sl.y0 - t / 2, w: cl.width + t, h: sl.height + t });
+  }));
+  return out;
+}
+
+/** por dónde se ve de lado a lado (coordenadas del mueble, mm): todo el mueble si no lleva fondo, o los espacios sin fondo */
+export function seeThroughRects(m: CabinetModule, t: number): Rect[] {
+  if (m.kind === 'electro') return [];
+  const yb = Math.max(0, m.plinth);
+  if (m.back === 'sin') {
+    if (m.corner) return [{ x: t, y: yb + t, w: m.width - 2 * t, h: m.height - yb - 2 * t }];
+    const lay = moduleLayout(m, { thickness: t } as Board, DEFAULT_SETTINGS);
+    return lay ? lay.columns.flatMap((cl) => cl.sections.length ? cl.sections.map((sl) => ({ x: cl.x0, y: sl.y0, w: cl.width, h: sl.height })) : [{ x: cl.x0, y: yb + t, w: cl.width, h: m.height - yb - 2 * t }]) : [];
+  }
+  if (m.corner) return [];
+  const lay = moduleLayout(m, { thickness: t } as Board, DEFAULT_SETTINGS);
+  if (!lay) return [];
+  const out: Rect[] = [];
+  lay.columns.forEach((cl, i) => m.columns[i]?.sections.forEach((s, j) => {
+    const sl = cl.sections[j];
+    if (s.noBack && (s.kind === 'abierto' || s.kind === 'estantes') && sl) out.push({ x: cl.x0, y: sl.y0, w: cl.width, h: sl.height });
+  }));
+  return out;
 }
 
 /** El mueble va sobre patas niveladoras (no sobre losa de cemento) */
