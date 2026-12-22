@@ -166,6 +166,11 @@ export function SettingsPage() {
             <option value="ranura">Lámina de 3 mm en ranura a 15 mm del borde (con refuerzo central en cajones de más de 550 mm)</option>
           </select>
         </label>
+        {settings.drawerBottom === 'ranura' && (
+          <div className="grid3">
+            <NumField label="Ancho del refuerzo central" suffix="mm" value={settings.drawerRibWidth ?? 40} min={15} max={200} onChange={(v) => s.setSettings({ ...settings, drawerRibWidth: v as number })} />
+          </div>
+        )}
         <div><button className="btn sm danger" onClick={() => { if (confirm('¿Volver a los precios y colores de ejemplo?')) s.resetCatalog(); }}>Restaurar valores de ejemplo</button></div>
       </section>
     </main>

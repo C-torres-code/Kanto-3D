@@ -1,5 +1,5 @@
 import { normalizePrices, TIERS } from './catalog';
-import { addHardware, buildModule, emptyHardware } from './geometry';
+import { addHardware, buildModule, emptyHardware, moduleObstacles } from './geometry';
 import { optimize, type OptimizerPiece } from './optimizer';
 import type {
   BackBoard, Board, BudgetLine, CutPiece, HardwareCount, MaterialPlan, Part, Prices, Project, Settings, Tier, TierBudget, Warning,
@@ -58,7 +58,9 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
     const board = findBoard(catalog, m.boardId);
     const front = findBoard(catalog, m.frontBoardId ?? m.boardId);
     const back = findBack(catalog, m.backId);
-    const b = buildModule(m, board, back, settings);
+    // columnas de la pared que caen dentro del mueble
+    const obs = project.room?.columns?.length ? moduleObstacles(m, project.room) : [];
+    const b = buildModule(obs.length ? { ...m, obstacles: obs } : m, board, back, settings);
     partsByModule[m.id] = b.parts;
     hardware = addHardware(hardware, b.hardware);
     warnings.push(...b.warnings);

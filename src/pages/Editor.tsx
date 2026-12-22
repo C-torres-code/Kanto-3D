@@ -6,6 +6,7 @@ import { TraceMode } from '../components/TraceMode';
 import { CutList } from '../components/CutList';
 import { CutPlan } from '../components/CutPlan';
 import { Library } from '../components/Library';
+import { RoomEditor } from '../components/RoomEditor';
 import { ModuleEditor } from '../components/ModuleEditor';
 import { Warnings } from '../components/Warnings';
 import { COUNTERTOPS, computeProject, findBoard } from '../engine';
@@ -129,6 +130,7 @@ export function Editor({ projectId, open: openTab }: { projectId: string; open?:
                 </select>
               </label>
             )}
+            <RoomEditor project={project} />
             {selected && <ModuleEditor projectId={project.id} module={selected} />}
           </div>
         </aside>

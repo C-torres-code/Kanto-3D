@@ -2,7 +2,7 @@ import { ContactShadows, Edges, Html, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, moduleLayout, partBoxes, seeThroughRects, DEFAULT_SETTINGS, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
+import { findCountertop, glassDoorPrims, handlePrim, hardwarePrims, moduleDecor, moduleFootprint, moduleLayout, partBoxes, seeThroughRects, columnFootprints, DEFAULT_SETTINGS, type BackBoard, type Board, type CabinetModule, type Part, type Prim, type Room } from '../engine';
 import { marbleTexture, woodTexture } from '../lib/woodTexture';
 import { useStore } from '../store';
 
@@ -202,6 +202,12 @@ function Room({ room, center, size, floorColor, wallColor, holes }: { room?: Roo
     <>
       {floor}
       <Wall c={[A / 2, H / 2, -0.002]} rotY={0} w={A} h={H} holes={holes} color={wallColor} />
+      {columnFootprints(room).map((f) => (
+        <mesh key={f.id} position={[((f.x0 + f.x1) / 2) * MM, (f.h * MM) / 2, ((f.z0 + f.z1) / 2) * MM]} castShadow receiveShadow>
+          <boxGeometry args={[(f.x1 - f.x0) * MM, f.h * MM, (f.z1 - f.z0) * MM]} />
+          <meshStandardMaterial color={wallColor} roughness={1} />
+        </mesh>
+      ))}
       {B && <Wall c={[A + 0.002, H / 2, (B * MM) / 2]} rotY={-Math.PI / 2} w={B * MM} h={H} holes={holes} color={wallColor} />}
       {C && <Wall c={[-0.002, H / 2, (C * MM) / 2]} rotY={Math.PI / 2} w={C * MM} h={H} holes={holes} color={wallColor} />}
       {O && room.depth && <Wall c={[(O * MM) / 2, H / 2, room.depth * MM + 0.002]} rotY={Math.PI} w={O * MM} h={H} holes={holes} color={wallColor} />}
@@ -334,7 +340,7 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
 
 function PartMesh(props: { p: Part; mat: Mat; selected: boolean; offset?: [number, number, number]; xray?: boolean; carcass?: boolean }) {
   // una pieza con destaje (divisor bajo el travesaño completo) se dibuja como dos cajas
-  if (props.p.notch) return <>{partBoxes(props.p).map((bx, i) => <BoxMesh key={i} {...props} size={bx.size} pos={bx.pos} />)}</>;
+  if (props.p.cutouts?.length) return <>{partBoxes(props.p).map((bx, i) => <BoxMesh key={i} {...props} size={bx.size} pos={bx.pos} />)}</>;
   return <BoxMesh {...props} size={props.p.size} pos={props.p.pos} />;
 }
 

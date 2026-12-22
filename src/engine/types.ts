@@ -77,6 +77,7 @@ export interface Settings {
   counterTopGap?: number; // luz bajo el mesón para puertas y cajones (mm)
   /** cómo se arma el piso de los cajones: 'dentro' = del mismo material, por dentro de laterales y frente/trasera; 'ranura' = lámina de 3 mm en ranura a 15 mm del borde */
   drawerBottom?: 'dentro' | 'ranura';
+  drawerRibWidth?: number; // ancho del refuerzo central del piso de cajón en ranura (mm, 40 por defecto)
 }
 
 export interface Section {
@@ -138,6 +139,9 @@ export interface CabinetModule {
   back?: BackType; // fondo trasero de 3 mm
   backRails?: BackRails; // travesaños traseros
   backGroove?: boolean; // fondo de 3 mm metido en ranura (en vez de clavado atrás)
+  topRails?: boolean; // bajos: false = sin los travesaños de arriba
+  cornerBackBoard?: { long?: boolean; short?: boolean };
+  obstacles?: Obstacle[]; // (calculado) columnas de la pared que caen dentro del mueble // mueble en L que no va contra la pared: atrás va una lámina del mismo tablero (por dentro de laterales y pisos)
   cleat?: boolean; // colgador de chaflán a 45° (va con el fondo en ranura): una mitad en el mueble y otra en la pared
   topGap?: number; // luz entre el borde superior y los frentes (mm); vacío = automático
   frontRail?: boolean; // travesaño delantero arriba (los frentes bajan); vacío = sí en muebles con mesón
@@ -166,11 +170,25 @@ export interface RoomWall {
   length: number;
 }
 
+/** Columna (pilar) pegada a una pared del lugar */
+export interface WallColumn {
+  id: string;
+  wall: 'A' | 'B' | 'C';
+  x: number; // desde la esquina con la pared A (en A: desde la esquina izquierda)
+  width: number; // de frente
+  depth: number; // cuánto sale de la pared
+  height?: number; // vacío = del piso al techo
+}
+
+/** Columna vista desde un mueble (mm, coordenadas del mueble: x a lo ancho, z desde atrás, y desde abajo) */
+export interface Obstacle { x: number; w: number; d: number; y0: number; h: number }
+
 export interface Room {
   shape: RoomShape;
   walls: RoomWall[];
   height: number;
   depth?: number; // fondo de la habitación (paralela / isla)
+  columns?: WallColumn[];
 }
 
 export interface Client {
@@ -277,7 +295,7 @@ export interface Part {
   group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string; track?: number; after?: string[] };
   leg?: boolean; // pieza del tramo que dobla (esquinero en L)
   noHandle?: boolean; // frente sin tirador (hoja que va al lateral en el esquinero, cajón interno)
-  notch?: { h: number; d: number }; // destaje arriba al frente (alto h, fondo d) por donde pasa el travesaño completo
+  cutouts?: { pos: [number, number, number]; size: [number, number, number] }[]; // destajes (cajas que se quitan, en coordenadas del mueble): por donde pasa un travesaño o una columna
 }
 
 /** Pieza de la lista de cortes (agrupada) */

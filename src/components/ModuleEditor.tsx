@@ -106,6 +106,13 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
           )}
         </div>
       )}
+      {m.corner && m.back !== 'sin' && (
+        <div className="row wrap small" style={{ gap: 14 }}>
+          <span className="muted">Sin pared detrás (lámina del mismo tablero):</span>
+          <label className="check"><input type="checkbox" checked={!!m.cornerBackBoard?.long} onChange={(e) => set({ cornerBackBoard: { ...m.cornerBackBoard, long: e.target.checked || undefined } })} /> Tramo largo</label>
+          <label className="check"><input type="checkbox" checked={!!m.cornerBackBoard?.short} onChange={(e) => set({ cornerBackBoard: { ...m.cornerBackBoard, short: e.target.checked || undefined } })} /> Tramo corto</label>
+        </div>
+      )}
       <div className="grid3">
         <NumField label="Altura de la base" value={m.plinth} min={0} max={200} onChange={(v) => { const p = Math.max(0, v as number); set({ plinth: p, height: m.height + (p - Math.max(0, m.plinth)) }); }} />
         <NumField label="Posición X" value={m.position.x} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, x: v as number } })} />
@@ -182,6 +189,12 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
               <NumField label="Relleno izquierdo" suffix="mm" value={ex.fillerLeft ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerLeft: (v as number) || undefined })} />
               <NumField label="Relleno derecho" suffix="mm" value={ex.fillerRight ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerRight: (v as number) || undefined })} />
             </div>
+            {m.kind === 'bajo' && !m.corner && (
+              <label className="check">
+                <input type="checkbox" checked={m.topRails !== false} onChange={(e) => set({ topRails: e.target.checked ? undefined : false })} />
+                Travesaños de arriba (amarran la caja debajo del mesón)
+              </label>
+            )}
             {m.backGroove && m.back !== 'sin' && m.kind !== 'bajo' && !m.corner && (
               <label className="check">
                 <input type="checkbox" checked={!!m.cleat} onChange={(e) => set({ cleat: e.target.checked || undefined })} />

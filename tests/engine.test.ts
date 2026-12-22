@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, moduleLayout, hardwarePrims, partBoxes, seeThroughRects, subtractRects, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
+  DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, moduleLayout, hardwarePrims, partBoxes, seeThroughRects, subtractRects, moduleObstacles, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
   moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
 } from '../src/engine/index';
@@ -971,14 +971,15 @@ test('travesaño delantero completo: de lateral a lateral y divisores con destaj
   assert.equal(normal.filter((p) => p.role === 'travesano_frontal').length, 2, 'normal: una pieza por columna');
   const dvN = normal.find((p) => p.role === 'divisor')!;
   for (const r of normal.filter((p) => p.role === 'travesano_frontal')) assert.ok(r.pos[0] + r.size[0] <= dvN.pos[0] + 0.5 || r.pos[0] >= dvN.pos[0] + dvN.size[0] - 0.5, 'no atraviesa el divisor');
-  assert.ok(!normal.some((p) => p.notch));
+  assert.ok(!normal.some((p) => p.cutouts?.length));
   const full = buildModule({ ...base, frontRailFull: true, frontRailHeight: 70 }, board, back, DEFAULT_SETTINGS).parts;
   const rails = full.filter((p) => p.role === 'travesano_frontal');
   assert.equal(rails.length, 1, 'completo: una sola pieza');
   assert.equal(rails[0].size[0], base.width - 2 * board.thickness);
   assert.equal(rails[0].size[1], 70, 'alto escogido');
   const dv = full.find((p) => p.role === 'divisor')!;
-  assert.deepEqual(dv.notch, { h: 70, d: board.thickness });
+  assert.equal(dv.cutouts?.length, 1);
+  assert.deepEqual(dv.cutouts![0].size, [board.thickness, 70, board.thickness]);
   assert.match(dv.name, /destaje/);
   const boxes = partBoxes(dv);
   assert.equal(boxes.length, 2);
@@ -1063,4 +1064,63 @@ test('alacena con fondo en ranura y colgador de chaflán', () => {
   assert.equal(cl.length, 2, 'una mitad en el mueble y otra en la pared');
   assert.equal(cl.filter((p) => p.cut).length, 1, 'se corta como una sola tira');
   assert.ok(c.find((p) => p.role === 'fondo')!.pos[2] >= board.thickness, 'el fondo se corre para que quepa el colgador');
+});
+
+test('travesaños traseros: divisor hasta el fondo con destaje; travesaños de arriba opcionales', () => {
+  const m = { ...tpl('bajo-mixto'), backRails: 'ambos' as const };
+  const parts = buildModule(m, board, back, DEFAULT_SETTINGS).parts;
+  const dv = parts.find((p) => p.role === 'divisor')!;
+  assert.equal(dv.cutouts?.length, 2, 'arriba y abajo atrás');
+  assert.match(dv.name, /arriba atrás/);
+  assert.equal(parts.filter((p) => p.role === 'travesano_trasero').length, 2, 'de lateral a lateral (uno arriba, uno abajo)');
+  assert.ok(partBoxes(dv).length >= 3);
+  const sin = buildModule({ ...tpl('bajo-mixto'), topRails: false }, board, back, DEFAULT_SETTINGS).parts;
+  assert.equal(sin.filter((p) => p.role === 'travesano').length, 0);
+  const rib = buildModule({ ...tpl('bajo-mixto'), width: 1300, columns: [col([sec('cajones', 2)])] }, board, back, { ...DEFAULT_SETTINGS, drawerBottom: 'ranura', drawerRibWidth: 60 }).parts.find((p) => /Refuerzo central/.test(p.name))!;
+  assert.equal(rib.size[0], 60);
+  assert.equal(rib.cut!.width, 60);
+  const ribDef = buildModule({ ...tpl('bajo-mixto'), width: 1300, columns: [col([sec('cajones', 2)])] }, board, back, { ...DEFAULT_SETTINGS, drawerBottom: 'ranura' }).parts.find((p) => /Refuerzo central/.test(p.name))!;
+  assert.equal(ribDef.size[0], 40, '40 mm por defecto');
+});
+
+test('mueble en L: travesaño completo en el tramo corto, vertical de soporte, láminas atrás y abierto sin puertas', () => {
+  const m = { ...tpl('bajo-esquinero-l'), extras: { countertop: true } };
+  const parts = buildModule(m, board, back, DEFAULT_SETTINGS).parts;
+  const rails = parts.filter((p) => p.role === 'travesano_frontal');
+  const corto = rails.find((p) => /completo/.test(p.name))!;
+  const L = m.corner!.length;
+  assert.equal(Math.round(corto.size[2]), L - m.depth, 'va de la esquina a la punta');
+  assert.ok(parts.some((p) => /vertical de soporte/.test(p.name)));
+  const conEstantes = parts.filter((p) => /vertical de soporte/.test(p.name)).length;
+  assert.equal(conEstantes, (parts.filter((p) => p.role === 'estante').length / 2) + 1, 'partido en cada entrepaño');
+  const lam = buildModule({ ...m, cornerBackBoard: { long: true, short: true } }, board, back, DEFAULT_SETTINGS).parts;
+  assert.equal(lam.filter((p) => p.role === 'fondo' && p.material === 'board').length, 2);
+  assert.equal(lam.find((p) => p.role === 'lateral' && p.name === 'Lateral')!.pos[2], 0, 'el lateral llega atrás');
+  const open = { ...tpl('alacena-esquinera-l'), columns: [col([sec('abierto', 1)])] };
+  assert.equal(buildModule(open, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'puerta').length, 0);
+});
+
+test('columna en la pared: lateral hasta la columna, tapas por dentro y recortes', () => {
+  const room = { shape: 'lineal' as const, walls: [{ id: 'A', length: 3000 }], height: 2400, columns: [{ id: 'c1', wall: 'A' as const, x: 1000 - 300, width: 300, depth: 200 }] };
+  const m = { ...tpl('bajo-2p'), width: 1000, position: { x: 0, y: 0, z: 0, rotY: 0 } };
+  const obs = moduleObstacles(m, room);
+  assert.deepEqual(obs.map((o) => [o.x, o.w, o.d]), [[700, 300, 200]]);
+  const parts = buildModule({ ...m, obstacles: obs }, board, back, DEFAULT_SETTINGS).parts;
+  const right = parts.filter((p) => p.role === 'lateral').sort((a, b) => b.pos[0] - a.pos[0])[0];
+  assert.equal(right.pos[2], 200, 'el lateral derecho empieza en la cara de la columna');
+  assert.equal(right.cut!.width, m.depth - 200);
+  const front = parts.find((p) => p.name === 'Tapa del frente de la columna')!;
+  assert.equal(Math.round(front.size[0]), 300, 'ancho de la columna dentro del mueble + grosor del tablero');
+  const side = parts.find((p) => p.name === 'Tapa del costado de la columna')!;
+  assert.equal(side.pos[0], 700 - board.thickness);
+  assert.ok(parts.filter((p) => p.role === 'piso').every((p) => p.cutouts?.length), 'el piso lleva destaje');
+  assert.ok(parts.filter((p) => p.role === 'fondo').every((p) => p.pos[0] + p.size[0] <= 700 + 0.5), 'el fondo no pasa por la columna');
+  // columna en medio del mueble: dos tapas de costado
+  const mid = moduleObstacles({ ...m, width: 1600 }, { ...room, columns: [{ id: 'c2', wall: 'A', x: 600, width: 300, depth: 200 }] });
+  const pm = buildModule({ ...m, width: 1600, obstacles: mid }, board, back, DEFAULT_SETTINGS).parts;
+  assert.equal(pm.filter((p) => p.name === 'Tapa del costado de la columna').length, 2);
+  assert.ok(pm.filter((p) => p.role === 'fondo').length >= 2, 'el fondo se parte a los dos lados');
+  // la columna se tiene en cuenta en el proyecto
+  const r = computeProject({ ...newProject('x'), modules: [m], room }, catalog);
+  assert.ok(r.partsByModule[m.id].some((p) => p.name === 'Tapa del frente de la columna'));
 });

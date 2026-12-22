@@ -1,4 +1,4 @@
-import type { BackBoard, Board, CabinetModule, Edges, HardwareCount, Part, PartRole, Settings, Warning } from './types';
+import type { BackBoard, Board, CabinetModule, Edges, HardwareCount, Obstacle, Part, PartRole, Room, Settings, Warning } from './types';
 import { DEFAULT_SETTINGS } from './catalog';
 
 export const SLIDE_LENGTHS = [250, 300, 350, 400, 450, 500, 550];
@@ -78,15 +78,43 @@ export function frontRailHeight(m: CabinetModule, topGap: number): number {
 }
 
 /** Cajas que forman una pieza en 3D: una sola, o dos si lleva destaje (la parte de abajo entera y la de arriba sin el destaje) */
-export function partBoxes(p: Part): { size: [number, number, number]; pos: [number, number, number] }[] {
-  if (!p.notch) return [{ size: p.size, pos: p.pos }];
-  const [sx, sy, sz] = p.size;
-  const [x, y, z] = p.pos;
-  const h = Math.min(p.notch.h, sy - 1), d = Math.min(p.notch.d, sz - 1);
-  return [
-    { size: [sx, sy - h, sz], pos: [x, y, z] },
-    { size: [sx, h, sz - d], pos: [x, y + sy - h, z] },
-  ];
+export type Box3 = { size: [number, number, number]; pos: [number, number, number] };
+
+/** quita una caja de otra: devuelve hasta 6 cajas que quedan */
+export function subtractBox(a: Box3, b: Box3): Box3[] {
+  const lo = (k: number) => Math.max(a.pos[k], b.pos[k]);
+  const hi = (k: number) => Math.min(a.pos[k] + a.size[k], b.pos[k] + b.size[k]);
+  if (hi(0) - lo(0) <= 0.01 || hi(1) - lo(1) <= 0.01 || hi(2) - lo(2) <= 0.01) return [a];
+  const out: Box3[] = [];
+  let cur: Box3 = { size: [...a.size], pos: [...a.pos] };
+  for (const k of [0, 1, 2]) {
+    const s = cur.pos[k], e = cur.pos[k] + cur.size[k];
+    const bs = lo(k), be = hi(k);
+    if (bs > s + 0.01) { const q: Box3 = { size: [...cur.size], pos: [...cur.pos] }; q.size[k] = bs - s; out.push(q); }
+    if (be < e - 0.01) { const q: Box3 = { size: [...cur.size], pos: [...cur.pos] }; q.pos[k] = be; q.size[k] = e - be; out.push(q); }
+    cur = { size: [...cur.size], pos: [...cur.pos] };
+    cur.pos[k] = bs; cur.size[k] = be - bs;
+  }
+  return out;
+}
+
+/** Cajas que forman una pieza en 3D: una sola, o varias si lleva destajes */
+export function partBoxes(p: Part): Box3[] {
+  let boxes: Box3[] = [{ size: p.size, pos: p.pos }];
+  for (const c of p.cutouts ?? []) boxes = boxes.flatMap((b) => subtractBox(b, c));
+  return boxes;
+}
+
+/** agrega un destaje a la pieza y lo anota en su nombre (para la lista de cortes) */
+function addCutout(p: Part, c: Box3, why: string) {
+  const ov = (k: number) => Math.min(p.pos[k] + p.size[k], c.pos[k] + c.size[k]) - Math.max(p.pos[k], c.pos[k]);
+  if (ov(0) <= 0.5 || ov(1) <= 0.5 || ov(2) <= 0.5) return false;
+  (p.cutouts ??= []).push(c);
+  const thin = p.size.indexOf(Math.min(...p.size)); // eje del grosor
+  const dims = [0, 1, 2].filter((k) => k !== thin).map((k) => Math.round(ov(k))).sort((x, y) => x - y);
+  const tag = `destaje ${dims.join('×')} ${why}`;
+  if (!p.name.includes(tag)) p.name = p.name.includes('(') ? p.name.replace(/\)$/, `; ${tag})`) : `${p.name} (${tag})`;
+  return true;
 }
 
 /** Luz entre el borde superior del mueble y los frentes.
@@ -196,8 +224,10 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   horizontal('piso', gName('Piso'), yb, bc, Dc, E(true));
   if (m.kind === 'bajo') {
     const tw = Math.min(TRAVESANO, Dc / 2);
-    horizontal('travesano', 'Travesaño', H - t, D - tw, tw, E(true));
-    horizontal('travesano', 'Travesaño', H - t, bt, tw, { l1: false, l2: false, a1: false, a2: false });
+    if (m.topRails !== false) {
+      horizontal('travesano', 'Travesaño', H - t, D - tw, tw, E(true));
+      horizontal('travesano', 'Travesaño', H - t, bt, tw, { l1: false, l2: false, a1: false, a2: false });
+    }
   } else {
     horizontal('techo', gName('Techo'), H - t, bc, Dc, E(true));
   }
@@ -250,8 +280,8 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
       }
     }
   }
-  if (rails === 'arriba' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, H - t - TRAVESANO, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
-  if (rails === 'abajo' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, joints, maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, y0, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
+  if (rails === 'arriba' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, [], maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, H - t - TRAVESANO, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
+  if (rails === 'abajo' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, [], maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, y0, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
 
   // Rellenos de esquina (al ras de las puertas)
   const fillerH = Hc - topGap;
@@ -283,7 +313,11 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
       const pw = inW + 2 * gdd - 2, pl = inL + 2 * gdd - 2;
       const bT = Math.max(3, drawerBottomT);
       add('cajon_fondo', `Piso de ${label} (lámina en ranura)`, [pw, bT, pl], [bx + t - gdd + 1, by + DRAWER_GROOVE_FROM_EDGE, zb + t - gdd + 1], 'back', { length: pl, width: pw, edges: E() }, grp);
-      if (boxW > 550) add('cajon_fondo', `Refuerzo central del piso de ${label}`, [t, DRAWER_GROOVE_FROM_EDGE, inL], [bx + boxW / 2 - t / 2, by, zb + t], 'board', { length: inL, width: DRAWER_GROOVE_FROM_EDGE, edges: E() }, grp);
+      if (boxW > 550) {
+        // refuerzo acostado debajo de la lámina, de adelante hacia atrás (ancho configurable, 40 mm por defecto)
+        const rw = Math.max(15, Math.min(settings.drawerRibWidth ?? 40, inW - 20));
+        add('cajon_fondo', `Refuerzo central del piso de ${label}`, [rw, t, inL], [bx + boxW / 2 - rw / 2, by + DRAWER_GROOVE_FROM_EDGE - t, zb + t], 'board', { length: inL, width: rw, edges: E() }, grp);
+      }
     } else {
       add('cajon_fondo', `Piso de ${label}`, [inW, t, inL], [bx + t, by, zb + t], 'board', { length: inL, width: inW, edges: E() }, grp);
     }
@@ -302,9 +336,12 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     const cw = colWidths[i];
     if (cw < 100) warn('error', `La columna ${i + 1} queda muy angosta (${Math.round(cw)} mm).`);
     if (i < nc - 1) {
-      const notch = fullRail && zIn + DcIn > D - t - 0.5 ? { h: railH, d: t } : undefined;
-      const dv = add('divisor', notch ? `Divisor (destaje ${Math.round(notch.d)}×${Math.round(notch.h)} arriba al frente)` : 'Divisor', [t, Hi, DcIn], [x0 + cw, y0, zIn], 'board', { length: Hi, width: DcIn, edges: E(true) });
-      if (notch) dv.notch = notch;
+      // con travesaños traseros el divisor llega hasta el fondo y lleva destaje por donde pasa cada travesaño
+      const dz = hasRails ? bt : zIn, dd = DcIn + (hasRails ? t : 0);
+      const dv = add('divisor', 'Divisor', [t, Hi, dd], [x0 + cw, y0, dz], 'board', { length: Hi, width: dd, edges: E(true) });
+      if (fullRail && dz + dd > D - t - 0.5) addCutout(dv, { pos: [dv.pos[0], H - t - railH, D - t], size: [t, railH, t] }, 'arriba al frente');
+      if (rails === 'arriba' || rails === 'ambos') addCutout(dv, { pos: [dv.pos[0], H - t - TRAVESANO, bt], size: [t, TRAVESANO, t] }, 'arriba atrás');
+      if (rails === 'abajo' || rails === 'ambos') addCutout(dv, { pos: [dv.pos[0], y0, bt], size: [t, TRAVESANO, t] }, 'abajo atrás');
     }
     const secs = col.sections;
     const ns = secs.length;
@@ -510,6 +547,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     + count('zocalo') * 4 + count('tapa_ciega') * 4 + count('relleno') * 4 + hw.hinges * 4 + hw.gasPistons * 4 + hw.handles * 2 + hw.slidePairs * 20 + count('tubo') * 4 + hw.slidingDoors * 8;
   if (p > 0 && onLegs(m)) hw.legs += W > 1000 ? 6 : 4;
 
+  if (m.obstacles?.length) applyObstacles(m, parts, t, bt, y0, Hi, warn, () => `${m.id}-${n++}`);
   return { parts, hardware: hw, warnings };
 }
 
@@ -584,43 +622,68 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     return part;
   };
 
+  // Atrás: contra la pared va el fondo de 3 mm; si ese lado no va contra una pared, una lámina del mismo tablero
+  // por dentro de los laterales y encima del piso. cA/cB: donde empiezan piso, techo y laterales; iA/iB: donde empieza el espacio de adentro
+  const boardA = hasBack && !!m.cornerBackBoard?.long, boardB = hasBack && !!m.cornerBackBoard?.short;
+  const cA = boardA ? 0 : bt, iA = boardA ? t : bt;
+  const cB = boardB ? 0 : bt, iB = boardB ? t : bt;
+
   // Cuerpo
   // laterales entre piso y techo; piso y techo en L llegan hasta los bordes de afuera
-  add('lateral', 'Lateral', [t, Hi, D - bt], [0, y0, bt], 'board', { length: Hi, width: D - bt, edges: E(true) });
-  add('lateral', 'Lateral (punta de la L)', [D - bt, Hi, t], [X, y0, L - t], 'board', { length: Hi, width: D - bt, edges: E(true) }, true);
+  add('lateral', 'Lateral', [t, Hi, D - cA], [0, y0, cA], 'board', { length: Hi, width: D - cA, edges: E(true) });
+  add('lateral', 'Lateral (punta de la L)', [D - cB, Hi, t], [X, y0, L - t], 'board', { length: Hi, width: D - cB, edges: E(true) }, true);
   for (const [role, name, y] of [['piso', 'Piso', yb], ['techo', 'Techo', H - t]] as const) {
-    add(role, `${name} en L (tramo largo)`, [W - bt, t, D - bt], [0, y, bt], 'board', { length: W - bt, width: D - bt, edges: { l1: true, l2: false, a1: true, a2: false } });
-    add(role, `${name} en L (tramo corto)`, [D - bt, t, L - D], [X, y, D], 'board', { length: L - D, width: D - bt, edges: { l1: true, l2: false, a1: false, a2: true } }, true);
+    add(role, `${name} en L (tramo largo)`, [W - cB, t, D - cA], [0, y, cA], 'board', { length: W - cB, width: D - cA, edges: { l1: true, l2: false, a1: true, a2: false } });
+    add(role, `${name} en L (tramo corto)`, [D - cB, t, L - D], [X, y, D], 'board', { length: L - D, width: D - cB, edges: { l1: true, l2: false, a1: false, a2: true } }, true);
   }
   const railH = hasFrontRail(m) && topGap > 0 ? frontRailHeight(m, topGap) : 0;
-  // Travesaño delantero arriba (con mesón)
+  // Travesaños delanteros arriba (con mesón): el del tramo corto va completo, desde la esquina hasta la punta;
+  // el del tramo largo llega hasta él
   if (hasFrontRail(m) && topGap > 0) {
     const rh = railH;
-    add('travesano_frontal', 'Travesaño delantero', [X, rh, t], [t, H - t - rh, D - t], 'front', { length: X, width: rh, edges: E(true) });
-    add('travesano_frontal', 'Travesaño delantero', [t, rh, L - t - D], [X, H - t - rh, D], 'front', { length: L - t - D, width: rh, edges: E(true) }, true);
+    add('travesano_frontal', 'Travesaño delantero (llega al del tramo corto)', [X - t, rh, t], [t, H - t - rh, D - t], 'front', { length: X - t, width: rh, edges: E(true) });
+    add('travesano_frontal', 'Travesaño delantero (completo, hasta la punta)', [t, rh, L - D], [X, H - t - rh, D - t], 'front', { length: L - D, width: rh, edges: E(true) }, true);
   }
   // Zócalo en las dos caras
   if (p > 0 && m.plinthBoard !== false) {
-    const zf = Math.max(bt, D - 50 - t);
+    const zf = Math.max(cA, D - 50 - t);
     const xf = X + 50;
     add('zocalo', 'Zócalo', [xf + t, p, t], [0, 0, zf], 'board', { length: xf + t, width: p, edges: E() });
     add('zocalo', 'Zócalo', [t, p, L - zf - t], [xf, 0, zf + t], 'board', { length: L - zf - t, width: p, edges: E() }, true);
   }
-  // Fondos: uno contra cada pared
+  // Atrás de cada tramo
   if (hasBack) {
     const bh = Hc - 4;
-    add('fondo', 'Fondo', [W - 4, bh, bt], [2, yb + 2, 0], 'back', { length: bh, width: W - 4, edges: E() });
-    add('fondo', 'Fondo (pared del lado)', [bt, bh, L - bt - 2], [W - bt, yb + 2, bt], 'back', { length: bh, width: L - bt - 2, edges: E() }, true);
+    if (boardA) add('fondo', 'Lámina de atrás (tramo largo, mismo tablero)', [(boardB ? W : W - bt) - t, Hi, t], [t, y0, 0], 'board', { length: Hi, width: (boardB ? W : W - bt) - t, edges: E() });
+    else add('fondo', 'Fondo', [W - 4, bh, bt], [2, yb + 2, 0], 'back', { length: bh, width: W - 4, edges: E() });
+    if (boardB) add('fondo', 'Lámina de atrás (tramo corto, mismo tablero)', [t, Hi, L - t - iA], [W - t, y0, iA], 'board', { length: Hi, width: L - t - iA, edges: E() }, true);
+    else add('fondo', 'Fondo (pared del lado)', [bt, bh, L - (boardA ? 0 : bt) - 2], [W - bt, yb + 2, boardA ? 0 : bt], 'back', { length: bh, width: L - (boardA ? 0 : bt) - 2, edges: E() }, true);
   }
   // Entrepaños en L (dos piezas)
+  const openL = sec0?.kind === 'abierto' || sec0?.kind === 'estantes';
   const space = Hi;
+  const shelfYs: number[] = [];
   for (let q = 1; q <= shelves; q++) {
     const yy = y0 + (q * space) / (shelves + 1) - t / 2;
-    add('estante', 'Entrepaño en L (tramo largo)', [W - bt - t - 2, t, D - bt - SHELF_SETBACK], [t + 1, yy, bt], 'board', { length: W - bt - t - 2, width: D - bt - SHELF_SETBACK, edges: E(true) });
-    add('estante', 'Entrepaño en L (tramo corto)', [D - bt - SHELF_SETBACK - t, t, L - t - D + SHELF_SETBACK - 1], [X + t + SHELF_SETBACK, yy, D - SHELF_SETBACK], 'board', { length: L - t - D + SHELF_SETBACK - 1, width: D - bt - SHELF_SETBACK - t, edges: E(true) }, true);
+    shelfYs.push(yy);
+    add('estante', 'Entrepaño en L (tramo largo)', [W - iB - t - 2, t, D - iA - SHELF_SETBACK], [t + 1, yy, iA], 'board', { length: W - iB - t - 2, width: D - iA - SHELF_SETBACK, edges: E(true) });
+    add('estante', 'Entrepaño en L (tramo corto)', [D - iB - SHELF_SETBACK - t, t, L - t - D + SHELF_SETBACK - 1], [X + t + SHELF_SETBACK, yy, D - SHELF_SETBACK], 'board', { length: L - t - D + SHELF_SETBACK - 1, width: D - iB - SHELF_SETBACK - t, edges: E(true) }, true);
     hw.shelfSupports += 6;
   }
+  // Travesaño vertical de soporte atrás, en la esquina de adentro (15 mm antes del fondo del lado):
+  // de piso a techo, o partido en cada entrepaño
+  {
+    const pw = Math.min(TRAVESANO, Math.max(60, D / 4));
+    const px = W - iB - 15 - pw;
+    const ys = [y0, ...shelfYs.flatMap((yy) => [yy, yy + t]), y0 + Hi];
+    for (let k = 0; k + 1 < ys.length; k += 2) {
+      const h = ys[k + 1] - ys[k];
+      if (h > 20) add('travesano_trasero', 'Travesaño vertical de soporte (esquina de atrás)', [pw, h, t], [px, ys[k], iA], 'board', { length: h, width: pw, edges: E() });
+    }
+  }
 
+  // espacio o estantes abiertos: sin puertas
+  if (!openL) {
   // Puertas: dos hojas unidas en la esquina con bisagras esquineras, que abren juntas hacia un lado.
   // Lado largo: la hoja de la cara larga va con bisagras al lateral y la otra se dobla sobre ella.
   // Lado de la punta: al revés.
@@ -655,6 +718,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
   hw.hinges += hingesForDoor(dh); // la hoja que va al lateral
   hw.cornerHinges += hingesForDoor(dh); // unión de las dos hojas
   if (handles) hw.handles += 1;
+  }
 
   // Reflejo para la esquina izquierda
   if (m.corner!.side === 'left') {
@@ -765,4 +829,100 @@ export function seeThroughRects(m: CabinetModule, t: number): Rect[] {
 /** El mueble va sobre patas niveladoras (no sobre losa de cemento) */
 export function onLegs(m: CabinetModule): boolean {
   return Math.max(0, m.plinth) > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet') && (m.support ?? 'patas') === 'patas';
+}
+
+
+/* ===================== Columnas de la pared ===================== */
+
+/** huella de cada columna en planta (mm): x a lo largo de la pared A, z hacia adentro del cuarto */
+export function columnFootprints(room?: Room): { id: string; x0: number; x1: number; z0: number; z1: number; h: number }[] {
+  if (!room?.columns?.length) return [];
+  const len = (id: string) => room.walls.find((w) => w.id === id)?.length ?? 0;
+  const A = len('A');
+  return room.columns.map((c) => {
+    const h = c.height && c.height > 0 ? c.height : room.height;
+    if (c.wall === 'B') return { id: c.id, x0: A - c.depth, x1: A, z0: c.x, z1: c.x + c.width, h };
+    if (c.wall === 'C') return { id: c.id, x0: 0, x1: c.depth, z0: c.x, z1: c.x + c.width, h };
+    return { id: c.id, x0: c.x, x1: c.x + c.width, z0: 0, z1: c.depth, h };
+  });
+}
+
+/** columnas que caen dentro de un mueble, en coordenadas del mueble (solo las que tocan la parte de atrás) */
+export function moduleObstacles(m: CabinetModule, room?: Room): Obstacle[] {
+  if (m.kind === 'electro' || m.corner) return [];
+  const r = (m.position.rotY * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+  const out: Obstacle[] = [];
+  for (const f of columnFootprints(room)) {
+    const pts = [[f.x0, f.z0], [f.x1, f.z0], [f.x1, f.z1], [f.x0, f.z1]].map(([wx, wz]) => {
+      const dx = wx - m.position.x, dz = wz - m.position.z;
+      return [dx * c - dz * s, dx * s + dz * c];
+    });
+    const lx0 = Math.min(...pts.map((q) => q[0])), lx1 = Math.max(...pts.map((q) => q[0]));
+    const lz0 = Math.min(...pts.map((q) => q[1])), lz1 = Math.max(...pts.map((q) => q[1]));
+    const x = Math.max(0, lx0), x2 = Math.min(m.width, lx1);
+    if (x2 - x < 5 || lz1 <= 2 || lz0 > 5 || lz0 >= m.depth) continue; // no toca el mueble, o no está contra su parte de atrás
+    const y0 = Math.max(0, -m.position.y), y1 = Math.min(m.height, f.h - m.position.y);
+    if (y1 - y0 < 5) continue;
+    out.push({ x: Math.round(x), w: Math.round(x2 - x), d: Math.round(Math.min(lz1, m.depth)), y0: Math.round(y0), h: Math.round(y1 - y0) });
+  }
+  return out;
+}
+
+/** arma el mueble alrededor de las columnas: el lateral llega hasta la columna, dos tapas la cubren por dentro
+ *  (la del frente de la columna con el grosor del tablero de más) y piso, techo, fondo, travesaños y entrepaños se recortan */
+function applyObstacles(m: CabinetModule, parts: Part[], t: number, bt: number, y0: number, Hi: number, warn: (l: Warning['level'], msg: string) => void, nextId: () => string) {
+  const W = m.width, D = m.depth;
+  for (const o of m.obstacles ?? []) {
+    const ox = o.x, ox2 = o.x + o.w, d = o.d, oy0 = o.y0, oy1 = o.y0 + o.h;
+    if (d >= D - 40) { warn('error', `La columna (${o.w} × ${d} mm) ocupa casi todo el fondo del mueble: no cabe.`); continue; }
+    const leftEnd = ox <= t + 0.5, rightEnd = ox2 >= W - t - 0.5;
+    const cx0 = leftEnd ? 0 : ox - t, cx1 = rightEnd ? W : ox2 + t; // zona de la columna con sus tapas
+    const foot: Box3 = { pos: [ox, oy0, -1], size: [o.w, o.h, d + 1] };
+    const zone: Box3 = { pos: [cx0, oy0, -1], size: [cx1 - cx0, o.h, d + t + 1] };
+    const ov = (p: { pos: number[]; size: number[] }, b: Box3) => [0, 1, 2].every((k) => Math.min(p.pos[k] + p.size[k], b.pos[k] + b.size[k]) - Math.max(p.pos[k], b.pos[k]) > 0.5);
+    let drawerHit = false;
+    const out: Part[] = [];
+    for (const p of parts) {
+      if (p.role === 'puerta' || p.role === 'frente_cajon' || p.role === 'travesano_frontal' || p.role === 'zocalo') { out.push(p); continue; }
+      if (p.role === 'lateral' && ov(p, foot)) {
+        // el lateral va desde el frente hasta la cara de la columna
+        const z1 = p.pos[2] + p.size[2];
+        p.pos = [p.pos[0], p.pos[1], d];
+        p.size = [p.size[0], p.size[1], z1 - d];
+        if (p.cut) p.cut = { ...p.cut, width: Math.round(z1 - d) };
+        p.name = `${p.name} (hasta la columna)`;
+        out.push(p);
+        continue;
+      }
+      const plane = p.role === 'fondo' || p.role === 'travesano_trasero' || p.role === 'travesano';
+      if (plane && ov(p, p.role === 'fondo' ? foot : zone)) {
+        // se parte alrededor de la columna (en el plano de la pieza)
+        const horiz = p.size[1] <= p.size[0] && p.size[1] <= p.size[2];
+        const hole = p.role === 'fondo' ? foot : zone;
+        const ax = horiz ? 2 : 1;
+        const rects = subtractRects({ x: p.pos[0], y: p.pos[ax], w: p.size[0], h: p.size[ax] }, [{ x: hole.pos[0], y: hole.pos[ax], w: hole.size[0], h: hole.size[ax] }], 30);
+        rects.forEach((q, i) => {
+          const np: Part = { ...p, id: i ? nextId() : p.id, pos: [...p.pos] as Part['pos'], size: [...p.size] as Part['size'] };
+          np.pos[0] = q.x; np.size[0] = q.w; np.pos[ax] = q.y; np.size[ax] = q.h;
+          if (np.cut) np.cut = { ...np.cut, length: Math.round(p.role === 'fondo' && !horiz ? q.h : q.w), width: Math.round(p.role === 'fondo' && !horiz ? q.w : q.h) };
+          out.push(np);
+        });
+        continue;
+      }
+      if (ov(p, zone)) {
+        if (p.role.startsWith('cajon')) { drawerHit = true; out.push(p); continue; }
+        addCutout(p, p.role === 'piso' || p.role === 'techo' ? foot : zone, 'para la columna');
+      }
+      out.push(p);
+    }
+    parts.splice(0, parts.length, ...out);
+    if (drawerHit) warn('error', 'Hay cajones donde está la columna: no caben a todo el fondo. Pon puertas o un espacio abierto en esa parte, o corre el mueble.');
+    // tapas por dentro: la del frente de la columna (con el grosor de la tapa del costado de más) y las de los costados, hasta atrás
+    const ty0 = Math.max(y0, oy0), ty1 = Math.min(y0 + Hi, oy1);
+    if (ty1 - ty0 < 20) continue;
+    const fx0 = leftEnd ? t : ox - t, fx1 = rightEnd ? W - t : ox2 + t;
+    parts.push({ id: nextId(), moduleId: m.id, role: 'relleno', name: 'Tapa del frente de la columna', size: [fx1 - fx0, ty1 - ty0, t], pos: [fx0, ty0, d], material: 'board', cut: { length: Math.round(fx1 - fx0), width: Math.round(ty1 - ty0), edges: E() } });
+    if (!leftEnd) parts.push({ id: nextId(), moduleId: m.id, role: 'relleno', name: 'Tapa del costado de la columna', size: [t, ty1 - ty0, d - bt], pos: [ox - t, ty0, bt], material: 'board', cut: { length: Math.round(ty1 - ty0), width: Math.round(d - bt), edges: E() } });
+    if (!rightEnd) parts.push({ id: nextId(), moduleId: m.id, role: 'relleno', name: 'Tapa del costado de la columna', size: [t, ty1 - ty0, d - bt], pos: [ox2, ty0, bt], material: 'board', cut: { length: Math.round(ty1 - ty0), width: Math.round(d - bt), edges: E() } });
+  }
 }
