@@ -168,7 +168,9 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   const Hc = H - p;
   const Dc = D - bc;
   const Wi = W - 2 * t;
-  const Hi = Hc - 2 * t;
+  // bajos sin travesaños de arriba: laterales y divisores suben hasta arriba (solo se descuenta el piso)
+  const topT = m.kind === 'bajo' && m.topRails === false ? 0 : t;
+  const Hi = Hc - t - topT;
   const y0 = yb + t;
   const topGap = frontTopGap(m, settings);
   const sliding = Math.max(0, Math.round(m.sliding ?? 0));
@@ -242,7 +244,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
     if (fullRail) spans.push(...splitSpan(t, W - t, [], maxLen));
     else { let cx = t; for (const cw of colWidths) { spans.push(...splitSpan(cx, cx + cw, [], maxLen)); cx += cw + t; } }
     for (const [a, b] of spans) {
-      add('travesano_frontal', 'Travesaño delantero', [b - a, rh, t], [a, H - t - rh, D - t], 'front', { length: b - a, width: rh, edges: E(true) }); // se ve: del color y veta de los frentes
+      add('travesano_frontal', 'Travesaño delantero', [b - a, rh, t], [a, H - topT - rh, D - t], 'front', { length: b - a, width: rh, edges: E(true) }); // se ve: del color y veta de los frentes
     }
   }
   if (p > 0 && m.plinthBoard !== false) {
@@ -280,7 +282,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
       }
     }
   }
-  if (rails === 'arriba' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, [], maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, H - t - TRAVESANO, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
+  if (rails === 'arriba' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, [], maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, H - topT - TRAVESANO, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
   if (rails === 'abajo' || rails === 'ambos') for (const [a, b] of splitSpan(t, W - t, [], maxLen)) add('travesano_trasero', 'Travesaño trasero', [b - a, TRAVESANO, t], [a, y0, bt], 'board', { length: b - a, width: TRAVESANO, edges: E() });
 
   // Rellenos de esquina (al ras de las puertas)
@@ -339,8 +341,8 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
       // con travesaños traseros el divisor llega hasta el fondo y lleva destaje por donde pasa cada travesaño
       const dz = hasRails ? bt : zIn, dd = DcIn + (hasRails ? t : 0);
       const dv = add('divisor', 'Divisor', [t, Hi, dd], [x0 + cw, y0, dz], 'board', { length: Hi, width: dd, edges: E(true) });
-      if (fullRail && dz + dd > D - t - 0.5) addCutout(dv, { pos: [dv.pos[0], H - t - railH, D - t], size: [t, railH, t] }, 'arriba al frente');
-      if (rails === 'arriba' || rails === 'ambos') addCutout(dv, { pos: [dv.pos[0], H - t - TRAVESANO, bt], size: [t, TRAVESANO, t] }, 'arriba atrás');
+      if (fullRail && dz + dd > D - t - 0.5) addCutout(dv, { pos: [dv.pos[0], H - topT - railH, D - t], size: [t, railH, t] }, 'arriba al frente');
+      if (rails === 'arriba' || rails === 'ambos') addCutout(dv, { pos: [dv.pos[0], H - topT - TRAVESANO, bt], size: [t, TRAVESANO, t] }, 'arriba atrás');
       if (rails === 'abajo' || rails === 'ambos') addCutout(dv, { pos: [dv.pos[0], y0, bt], size: [t, TRAVESANO, t] }, 'abajo atrás');
     }
     const secs = col.sections;
@@ -475,7 +477,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
             // y arriba, detrás del frente, un cajón interno de todo el ancho que llega hasta el tope de arriba.
             // Cada uno con sus correderas: se abre primero el de afuera y después el interno.
             // con travesaño delantero, el cajón interno empieza debajo de él (no se monta encima)
-            const railBottom = railH > 0 ? H - t - railH : Infinity;
+            const railBottom = railH > 0 ? H - topT - railH : Infinity;
             const innerTop = Math.min(k === c - 1 ? y + sh - 3 : fy + fh - 5, railBottom - 3);
             const ih = Math.round(Math.max(90, Math.min(160, (innerTop - by) * 0.38)));
             const outerH = innerTop - ih - 8 - by;
@@ -720,10 +722,30 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
   if (handles) hw.handles += 1;
   }
 
+  // Columnas de la pared (en el marco de la L hacia la derecha, antes del reflejo)
+  if (m.obstacles?.length) {
+    let nn = 0;
+    const nid = () => `${m.id}-c${nn++}`;
+    const obsA = m.obstacles.filter((o) => o.face !== 'B');
+    const obsB = m.obstacles.filter((o) => o.face === 'B');
+    if (obsA.length) applyObstacles({ ...m, obstacles: obsA }, parts, t, iA, y0, Hi, warn, nid);
+    if (obsB.length) {
+      // se gira la L para que el fondo del lado quede atrás (z = 0), se arma y se devuelve
+      type Bx = { pos: [number, number, number]; size: [number, number, number] };
+      const rot = (b: Bx): Bx => ({ pos: [b.pos[2], b.pos[1], W - b.pos[0] - b.size[0]], size: [b.size[2], b.size[1], b.size[0]] });
+      const back = (b: Bx): Bx => ({ pos: [W - b.pos[2] - b.size[2], b.pos[1], b.pos[0]], size: [b.size[2], b.size[1], b.size[0]] });
+      const each = (f: (b: Bx) => Bx) => { for (const q of parts) { const r = f(q); q.pos = r.pos; q.size = r.size; if (q.cutouts) q.cutouts = q.cutouts.map(f); } };
+      each(rot);
+      applyObstacles({ ...m, width: L, obstacles: obsB }, parts, t, iB, y0, Hi, warn, nid);
+      each(back);
+    }
+  }
+
   // Reflejo para la esquina izquierda
   if (m.corner!.side === 'left') {
     for (const q of parts) {
       q.pos = [W - q.pos[0] - q.size[0], q.pos[1], q.pos[2]];
+      if (q.cutouts) q.cutouts = q.cutouts.map((c) => ({ pos: [W - c.pos[0] - c.size[0], c.pos[1], c.pos[2]] as [number, number, number], size: c.size }));
       if (q.group?.pivot) q.group.pivot = [W - q.group.pivot[0], q.group.pivot[1], q.group.pivot[2]];
       if (q.group?.hinge) q.group.hinge = q.group.hinge === 'left' ? 'right' : 'left';
       if (q.group?.face) q.group.face = q.group.face === 'x-' ? 'x+' : 'x-';
@@ -752,7 +774,7 @@ export function moduleLayout(m: CabinetModule, board: Board, settings: Settings)
   if (m.kind === 'electro' || m.corner) return null;
   const t = board.thickness;
   const yb = Math.max(0, m.plinth);
-  const Hi = m.height - yb - 2 * t;
+  const Hi = m.height - yb - t - (m.kind === 'bajo' && m.topRails === false ? 0 : t);
   const Wi = m.width - 2 * t;
   if (Wi <= 0 || Hi <= 0) return null;
   const cols = m.columns.length ? m.columns : [{ id: 'c', width: 'auto' as const, sections: [] }];
@@ -835,35 +857,49 @@ export function onLegs(m: CabinetModule): boolean {
 /* ===================== Columnas de la pared ===================== */
 
 /** huella de cada columna en planta (mm): x a lo largo de la pared A, z hacia adentro del cuarto */
-export function columnFootprints(room?: Room): { id: string; x0: number; x1: number; z0: number; z1: number; h: number }[] {
+export function columnFootprints(room?: Room): { id: string; x0: number; x1: number; z0: number; z1: number; h: number; cover: boolean }[] {
   if (!room?.columns?.length) return [];
   const len = (id: string) => room.walls.find((w) => w.id === id)?.length ?? 0;
   const A = len('A');
   return room.columns.map((c) => {
     const h = c.height && c.height > 0 ? c.height : room.height;
-    if (c.wall === 'B') return { id: c.id, x0: A - c.depth, x1: A, z0: c.x, z1: c.x + c.width, h };
-    if (c.wall === 'C') return { id: c.id, x0: 0, x1: c.depth, z0: c.x, z1: c.x + c.width, h };
-    return { id: c.id, x0: c.x, x1: c.x + c.width, z0: 0, z1: c.depth, h };
+    const cover = c.cover !== false;
+    if (c.wall === 'B') return { id: c.id, x0: A - c.depth, x1: A, z0: c.x, z1: c.x + c.width, h, cover };
+    if (c.wall === 'C') return { id: c.id, x0: 0, x1: c.depth, z0: c.x, z1: c.x + c.width, h, cover };
+    return { id: c.id, x0: c.x, x1: c.x + c.width, z0: 0, z1: c.depth, h, cover };
   });
 }
 
-/** columnas que caen dentro de un mueble, en coordenadas del mueble (solo las que tocan la parte de atrás) */
+/** columnas que caen dentro de un mueble, en coordenadas del mueble (solo las que tocan la parte de atrás).
+ *  En los muebles en L, x se da como si la L fuera hacia la derecha, y face B = contra el fondo del lado */
 export function moduleObstacles(m: CabinetModule, room?: Room): Obstacle[] {
-  if (m.kind === 'electro' || m.corner) return [];
+  if (m.kind === 'electro') return [];
   const r = (m.position.rotY * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+  const W = m.width, D = m.depth, L = m.corner ? Math.max(m.corner.length, D + 1) : D;
   const out: Obstacle[] = [];
   for (const f of columnFootprints(room)) {
     const pts = [[f.x0, f.z0], [f.x1, f.z0], [f.x1, f.z1], [f.x0, f.z1]].map(([wx, wz]) => {
       const dx = wx - m.position.x, dz = wz - m.position.z;
       return [dx * c - dz * s, dx * s + dz * c];
     });
-    const lx0 = Math.min(...pts.map((q) => q[0])), lx1 = Math.max(...pts.map((q) => q[0]));
+    let lx0 = Math.min(...pts.map((q) => q[0])), lx1 = Math.max(...pts.map((q) => q[0]));
     const lz0 = Math.min(...pts.map((q) => q[1])), lz1 = Math.max(...pts.map((q) => q[1]));
-    const x = Math.max(0, lx0), x2 = Math.min(m.width, lx1);
-    if (x2 - x < 5 || lz1 <= 2 || lz0 > 5 || lz0 >= m.depth) continue; // no toca el mueble, o no está contra su parte de atrás
+    if (m.corner?.side === 'left') [lx0, lx1] = [W - lx1, W - lx0];
     const y0 = Math.max(0, -m.position.y), y1 = Math.min(m.height, f.h - m.position.y);
     if (y1 - y0 < 5) continue;
-    out.push({ x: Math.round(x), w: Math.round(x2 - x), d: Math.round(Math.min(lz1, m.depth)), y0: Math.round(y0), h: Math.round(y1 - y0) });
+    const yy = { y0: Math.round(y0), h: Math.round(y1 - y0), cover: f.cover };
+    const onA = lz0 <= 5 && lz1 > 2 && lx1 > 5 && lx0 < W - 5;
+    const onB = !!m.corner && lx1 >= W - 5 && lx0 < W - 2 && lz1 > 5 && lz0 < L - 5;
+    if (onB && (!onA || lz1 - lz0 > lx1 - lx0)) {
+      const z = Math.max(0, lz0), z2 = Math.min(L, lz1);
+      if (z2 - z < 5) continue;
+      out.push({ x: Math.round(z), w: Math.round(z2 - z), d: Math.round(Math.min(W - lx0, D)), ...yy, face: 'B' });
+      continue;
+    }
+    if (!onA || lz0 >= D) continue;
+    const x = Math.max(0, lx0), x2 = Math.min(W, lx1);
+    if (x2 - x < 5) continue;
+    out.push({ x: Math.round(x), w: Math.round(x2 - x), d: Math.round(Math.min(lz1, D)), ...yy });
   }
   return out;
 }
@@ -876,9 +912,11 @@ function applyObstacles(m: CabinetModule, parts: Part[], t: number, bt: number, 
     const ox = o.x, ox2 = o.x + o.w, d = o.d, oy0 = o.y0, oy1 = o.y0 + o.h;
     if (d >= D - 40) { warn('error', `La columna (${o.w} × ${d} mm) ocupa casi todo el fondo del mueble: no cabe.`); continue; }
     const leftEnd = ox <= t + 0.5, rightEnd = ox2 >= W - t - 0.5;
-    const cx0 = leftEnd ? 0 : ox - t, cx1 = rightEnd ? W : ox2 + t; // zona de la columna con sus tapas
+    const covers = o.cover !== false;
+    const ct = covers ? t : 0; // con tapa columnas se recorta también el grosor de las tapas
+    const cx0 = leftEnd ? 0 : ox - ct, cx1 = rightEnd ? W : ox2 + ct; // zona de la columna con sus tapas
     const foot: Box3 = { pos: [ox, oy0, -1], size: [o.w, o.h, d + 1] };
-    const zone: Box3 = { pos: [cx0, oy0, -1], size: [cx1 - cx0, o.h, d + t + 1] };
+    const zone: Box3 = { pos: [cx0, oy0, -1], size: [cx1 - cx0, o.h, d + ct + 1] };
     const ov = (p: { pos: number[]; size: number[] }, b: Box3) => [0, 1, 2].every((k) => Math.min(p.pos[k] + p.size[k], b.pos[k] + b.size[k]) - Math.max(p.pos[k], b.pos[k]) > 0.5);
     let drawerHit = false;
     const out: Part[] = [];
@@ -919,7 +957,7 @@ function applyObstacles(m: CabinetModule, parts: Part[], t: number, bt: number, 
     if (drawerHit) warn('error', 'Hay cajones donde está la columna: no caben a todo el fondo. Pon puertas o un espacio abierto en esa parte, o corre el mueble.');
     // tapas por dentro: la del frente de la columna (con el grosor de la tapa del costado de más) y las de los costados, hasta atrás
     const ty0 = Math.max(y0, oy0), ty1 = Math.min(y0 + Hi, oy1);
-    if (ty1 - ty0 < 20) continue;
+    if (!covers || ty1 - ty0 < 20) continue;
     const fx0 = leftEnd ? t : ox - t, fx1 = rightEnd ? W - t : ox2 + t;
     parts.push({ id: nextId(), moduleId: m.id, role: 'relleno', name: 'Tapa del frente de la columna', size: [fx1 - fx0, ty1 - ty0, t], pos: [fx0, ty0, d], material: 'board', cut: { length: Math.round(fx1 - fx0), width: Math.round(ty1 - ty0), edges: E() } });
     if (!leftEnd) parts.push({ id: nextId(), moduleId: m.id, role: 'relleno', name: 'Tapa del costado de la columna', size: [t, ty1 - ty0, d - bt], pos: [ox - t, ty0, bt], material: 'board', cut: { length: Math.round(ty1 - ty0), width: Math.round(d - bt), edges: E() } });

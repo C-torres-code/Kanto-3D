@@ -53,6 +53,7 @@ export function RoomEditor({ project }: { project: Project }) {
               <NumField label="Sale de la pared" suffix="mm" value={c.depth} min={20} max={1500} onChange={(v) => setCol(i, { depth: v as number })} />
               <NumField label="Alto" suffix="vacío = hasta el techo" value={c.height ?? 'auto'} allowAuto min={100} max={6000} onChange={(v) => setCol(i, { height: v === 'auto' ? undefined : (v as number) })} />
             </div>
+            <label className="check" title="Las tapas por dentro del mueble cubren la columna. Sin ellas el mueble solo se recorta."><input type="checkbox" checked={c.cover !== false} onChange={(e) => setCol(i, { cover: e.target.checked ? undefined : false })} /> Con tapa columnas</label>
           </div>
         ))}
         <button className="btn sm" onClick={() => setCols([...cols, { id: uid('col'), wall: 'A', x: Math.max(0, wallLen('A') - 300), width: 300, depth: 200 }])}>＋ Columna</button>

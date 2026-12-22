@@ -1124,3 +1124,54 @@ test('columna en la pared: lateral hasta la columna, tapas por dentro y recortes
   const r = computeProject({ ...newProject('x'), modules: [m], room }, catalog);
   assert.ok(r.partsByModule[m.id].some((p) => p.name === 'Tapa del frente de la columna'));
 });
+
+test('bajo sin travesaños de arriba: laterales y divisores suben hasta arriba (solo se descuenta el piso)', () => {
+  const t = board.thickness;
+  const base = { ...tpl('bajo-mixto'), height: 800 };
+  const plinth = (m: CabinetModule) => {
+    const l = buildModule(m, board, back, DEFAULT_SETTINGS).parts.find((p) => p.role === 'lateral')!;
+    return l;
+  };
+  const con = plinth(base), sin = plinth({ ...base, topRails: false });
+  assert.equal(Math.round(sin.size[1] - con.size[1]), t, 'sube el grosor del travesaño');
+  assert.equal(Math.round(sin.pos[1] + sin.size[1]), 800, 'llega a la altura del mueble');
+  const dv = buildModule({ ...base, topRails: false }, board, back, DEFAULT_SETTINGS).parts.find((p) => p.role === 'divisor');
+  if (dv) assert.equal(Math.round(dv.pos[1] + dv.size[1]), 800);
+});
+
+test('tapa columnas opcional: sin tapas el mueble solo se recorta', () => {
+  const room = { shape: 'lineal' as const, walls: [{ id: 'A', length: 3000 }], height: 2400, columns: [{ id: 'c1', wall: 'A' as const, x: 600, width: 300, depth: 200, cover: false }] };
+  const m = { ...tpl('bajo-2p'), width: 1600, position: { x: 0, y: 0, z: 0, rotY: 0 } };
+  const obs = moduleObstacles(m, room);
+  assert.equal(obs[0].cover, false);
+  const parts = buildModule({ ...m, obstacles: obs }, board, back, DEFAULT_SETTINGS).parts;
+  assert.equal(parts.filter((p) => p.role === 'relleno' && /columna/.test(p.name)).length, 0, 'sin tapas');
+  assert.ok(parts.filter((p) => p.role === 'piso').every((p) => p.cutouts?.length), 'el piso sí lleva destaje');
+});
+
+test('esquinero en L con columna: en el fondo largo y en el fondo del lado', () => {
+  const m0 = { ...tpl('bajo-esquinero-l'), position: { x: 0, y: 0, z: 0, rotY: 0 } };
+  const W = m0.width, L = m0.corner!.length;
+  const room = { shape: 'lineal' as const, walls: [{ id: 'A', length: W }, { id: 'B', length: 3000 }], height: 2400, columns: [
+    { id: 'a', wall: 'A' as const, x: 300, width: 300, depth: 150 },
+    { id: 'b', wall: 'B' as const, x: L - 400, width: 250, depth: 150 },
+  ] };
+  const obs = moduleObstacles(m0, room);
+  assert.equal(obs.length, 2);
+  const oa = obs.find((o) => o.face !== 'B')!, ob = obs.find((o) => o.face === 'B')!;
+  assert.deepEqual([oa.x, oa.w, oa.d], [300, 300, 150]);
+  assert.deepEqual([ob.x, ob.w, ob.d], [L - 400, 250, 150]);
+  for (const side of ['right', 'left'] as const) {
+    const m = { ...m0, corner: { ...m0.corner!, side } };
+    // en la L izquierda el tramo corto va contra la pared C (x = 0)
+    const rm = side === 'right' ? room : { ...room, columns: [{ ...room.columns[0], x: W - 600 }, { ...room.columns[1], wall: 'C' as const }] };
+    const parts = buildModule({ ...m, obstacles: moduleObstacles(m, rm) }, board, back, DEFAULT_SETTINGS).parts;
+    assert.equal(parts.filter((p) => p.name === 'Tapa del frente de la columna').length, 2, side);
+    assert.ok(parts.filter((p) => p.role === 'piso').some((p) => (p.cutouts?.length ?? 0) >= 2), 'el piso lleva los dos destajes');
+    // la tapa del lado B queda contra la pared del lado (x = W - 150 - t en la L derecha)
+    const fb = parts.filter((p) => p.name === 'Tapa del frente de la columna').find((p) => p.size[0] <= board.thickness + 0.5)!;
+    const t = board.thickness;
+    assert.equal(Math.round(fb.pos[0]), side === 'right' ? W - 150 - t : 150, side);
+    assert.equal(Math.round(fb.size[2]), 250 + 2 * t);
+  }
+});

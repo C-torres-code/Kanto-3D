@@ -178,10 +178,11 @@ export interface WallColumn {
   width: number; // de frente
   depth: number; // cuánto sale de la pared
   height?: number; // vacío = del piso al techo
+  cover?: boolean; // false = sin tapa columnas (el mueble solo se recorta)
 }
 
 /** Columna vista desde un mueble (mm, coordenadas del mueble: x a lo ancho, z desde atrás, y desde abajo) */
-export interface Obstacle { x: number; w: number; d: number; y0: number; h: number }
+export interface Obstacle { x: number; w: number; d: number; y0: number; h: number; cover?: boolean; face?: 'A' | 'B' } // face B: contra el fondo del lado en los muebles en L (x va a lo largo de ese fondo)
 
 export interface Room {
   shape: RoomShape;
