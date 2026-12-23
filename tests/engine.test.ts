@@ -1369,12 +1369,12 @@ test('clóset empotrado: marcos a la pared, sin fondo, maletero corrido y aparte
   // si la columna de la pared tiene cajones, se deja el lateral
   const r2 = buildModule({ ...tpl('emp-2c'), builtIn: { left: true, right: true } }, board, back, DEFAULT_SETTINGS);
   assert.ok(r2.parts.some((p) => p.role === 'lateral' && !/Marco/.test(p.name)));
-  assert.ok(r2.warnings.some((w) => /se deja el lateral completo/.test(w.message)));
+  assert.ok(r2.warnings.some((w) => /va el lateral completo/.test(w.message)));
   // aparte: caja independiente
   const ap = tpl('emp-maletero-aparte');
   const pa = buildModule(ap, board, back, DEFAULT_SETTINGS).parts;
   assert.ok(pa.some((p) => p.name === 'Piso del maletero') && pa.some((p) => p.name === 'Techo del maletero'));
-  assert.ok(pa.filter((p) => /Marco a la pared \(lateral/.test(p.name)).every((p) => p.pos[1] + p.size[1] <= ap.height - ap.trunk!.height - t + 0.5), 'los marcos de abajo no suben');
+  assert.ok(pa.filter((p) => /Marco a la pared \(lateral/.test(p.name) && !/maletero/.test(p.name)).every((p) => p.pos[1] + p.size[1] <= ap.height - ap.trunk!.height - t + 0.5), 'los marcos de abajo no suben');
   // los planos de todos los empotrados se arman sin errores
   for (const id of ['emp-2c', 'emp-3c', 'emp-zapatera', 'emp-doble', 'emp-peinadora', 'emp-corredizas', 'emp-maletero-aparte']) {
     const r = buildModule(tpl(id), board, back, DEFAULT_SETTINGS);
@@ -1386,4 +1386,49 @@ test('clóset empotrado: marcos a la pared, sin fondo, maletero corrido y aparte
   assert.equal(g.modules[0].trunk?.mode, 'corrido');
   const g2 = generateCloset({ length: 2600, height: 2750, depth: 600, doors: 'corredizas', drawers: true, empotrado: true, handle: 'barra', boardId: board.id, backId: back.id });
   assert.equal(g2.modules[0].trunk?.mode, 'aparte');
+});
+
+test('maletero: divisiones propias, puertas normales, corredizas o abatibles, entrepaño; rieles donde termina la puerta', () => {
+  const t = board.thickness;
+  const m = tpl('emp-corredizas'); // corredizas abajo
+  const yTop = m.height - m.trunk!.height;
+  const def = buildModule(m, board, back, DEFAULT_SETTINGS).parts;
+  const tDiv = def.filter((p) => p.role === 'divisor' && p.pos[1] >= yTop - t - 1);
+  const tDoors = def.filter((p) => p.role === 'puerta' && p.pos[1] >= yTop);
+  assert.equal(tDiv.length, m.columns.length - 1, 'divisiones como las columnas de abajo');
+  // cada puerta del maletero queda entre divisores (no tapa un divisor por la mitad)
+  const bounds = [0, ...tDiv.map((d) => d.pos[0] + t / 2), m.width].sort((a, b) => a - b);
+  assert.ok(tDoors.every((d) => bounds.some((b, i) => i < bounds.length - 1 && d.pos[0] >= b - 1 && d.pos[0] + d.size[0] <= bounds[i + 1] + 1)), 'puertas dentro de su división');
+  // divisiones propias y corredizas
+  const sl = buildModule({ ...m, trunk: { ...m.trunk!, divisions: 2, doorType: 'corrediza', shelf: true } }, board, back, DEFAULT_SETTINGS);
+  assert.equal(sl.parts.filter((p) => p.role === 'divisor' && p.pos[1] >= yTop - t - 1).length, 1);
+  assert.ok(sl.parts.some((p) => p.role === 'corrediza' && p.pos[1] >= yTop), 'hojas corredizas en el maletero');
+  assert.ok(sl.parts.some((p) => p.role === 'estante' && p.pos[1] > yTop), 'entrepaño en el maletero');
+  // rieles: los de abajo donde terminan las hojas de abajo, los del maletero arriba
+  const hp = hardwarePrims({ ...m, trunk: { ...m.trunk!, doorType: 'corrediza' } }, sl.parts).map((h) => h.prim);
+  const sup = hp.filter((h) => h.name === 'Riel superior');
+  assert.equal(sup.length, 1);
+  assert.ok(Math.abs(sup[0].pos[1] + sup[0].size[1] - yTop) < 0.5, 'riel de abajo debajo del maletero');
+  assert.ok(hp.some((h) => h.name === 'Riel superior del maletero' && Math.abs(h.pos[1] + h.size[1] - m.height) < 0.5));
+  // abatibles hacia arriba
+  const ab = buildModule({ ...m, trunk: { ...m.trunk!, doorType: 'abatible' } }, board, back, DEFAULT_SETTINGS);
+  assert.ok(ab.parts.some((p) => p.name.startsWith('Puerta abatible') && p.pos[1] >= yTop));
+  assert.ok(ab.hardware.gasPistons > 0);
+});
+
+test('empotrado: listones de carga y tabla para rieles en la pared en vez del lateral', () => {
+  const t = board.thickness;
+  const m = { ...tpl('emp-2c'), builtIn: { left: true, right: true, support: 'listones' as const } };
+  const r = buildModule(m, board, back, DEFAULT_SETTINGS);
+  const right = r.parts.filter((p) => p.role === 'lateral' && p.pos[0] > m.width / 2);
+  assert.ok(right.every((p) => /Marco/.test(p.name)), 'a la derecha solo el marco');
+  const sh = r.parts.filter((p) => (p.role === 'estante' || p.role === 'estante_fijo') && p.pos[0] + p.size[0] >= m.width - 0.5);
+  assert.ok(sh.length > 0, 'los entrepaños llegan a la pared');
+  const cleats = r.parts.filter((p) => /Listón de carga/.test(p.name));
+  assert.equal(cleats.length, sh.length, 'un listón por entrepaño');
+  assert.ok(cleats.every((c) => sh.some((s) => Math.abs(c.pos[1] + c.size[1] - s.pos[1]) < 0.5)), 'debajo de cada entrepaño');
+  const tab = r.parts.filter((p) => /Tabla para los rieles/.test(p.name));
+  assert.equal(tab.length, 1);
+  assert.equal(Math.round(tab[0].pos[0]), m.width - t);
+  assert.ok(!r.warnings.some((w) => /lateral completo/.test(w.message)));
 });

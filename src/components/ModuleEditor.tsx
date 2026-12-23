@@ -123,37 +123,6 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
           </select>
         </label>
       )}
-      {m.kind === 'closet' && !m.corner && (
-        <div className="stack" style={{ gap: 8 }}>
-          <span className="small muted">Clóset empotrado: pared a los lados (va un marco angosto para las bisagras en vez del lateral)</span>
-          <div className="row wrap" style={{ gap: 12 }}>
-            <label className="check"><input type="checkbox" checked={!!m.builtIn?.left} onChange={(e) => set({ builtIn: { ...m.builtIn, left: e.target.checked || undefined } })} /> Pared a la izquierda</label>
-            <label className="check"><input type="checkbox" checked={!!m.builtIn?.right} onChange={(e) => set({ builtIn: { ...m.builtIn, right: e.target.checked || undefined } })} /> Pared a la derecha</label>
-          </div>
-          {(m.builtIn?.left || m.builtIn?.right) && (
-            <NumField label="Fondo del marco" suffix={`mm · auto: ${BUILTIN_FRAME}`} value={m.builtIn?.frame ?? 'auto'} allowAuto min={40} max={300} onChange={(v) => set({ builtIn: { ...m.builtIn, frame: v === 'auto' ? undefined : (v as number) } })} />
-          )}
-          <label className="field" title="Corrido: los laterales suben hasta arriba y el techo del cuerpo es el piso del maletero. Aparte: el maletero es una caja independiente encima (para techos altos)">
-            <span>Maletero arriba</span>
-            <select className="input" value={m.trunk ? m.trunk.mode ?? 'corrido' : 'no'} onChange={(e) => {
-              const v = e.target.value;
-              set({ trunk: v === 'no' ? undefined : { height: m.trunk?.height ?? 450, ...m.trunk, mode: v as 'corrido' | 'aparte' } });
-            }}>
-              <option value="no">Sin maletero</option>
-              <option value="corrido">Corrido (los laterales suben)</option>
-              <option value="aparte">Aparte (caja independiente encima)</option>
-            </select>
-          </label>
-          {m.trunk && (
-            <div className="grid3">
-              <NumField label="Alto del maletero" suffix="mm" value={m.trunk.height} min={150} max={1000} onChange={(v) => set({ trunk: { ...m.trunk!, height: v as number } })} />
-              <NumField label="Puertas del maletero" suffix="auto: como las de abajo" value={m.trunk.doors ?? 'auto'} allowAuto min={1} max={12} onChange={(v) => set({ trunk: { ...m.trunk!, doors: v === 'auto' ? undefined : (v as number) } })} />
-              <label className="check"><input type="checkbox" checked={m.trunk.open !== true} onChange={(e) => set({ trunk: { ...m.trunk!, open: e.target.checked ? undefined : true } })} /> Con puertas</label>
-              <label className="check"><input type="checkbox" checked={m.trunk.dividers !== false} onChange={(e) => set({ trunk: { ...m.trunk!, dividers: e.target.checked ? undefined : false } })} /> Divisores en el maletero</label>
-            </div>
-          )}
-        </div>
-      )}
       <div className="grid3">
         <NumField label="Altura de la base" value={m.plinth} min={0} max={200} onChange={(v) => { const p = Math.max(0, v as number); set({ plinth: p, height: m.height + (p - Math.max(0, m.plinth)) }); }} />
         <NumField label="Posición X" value={m.position.x} min={-10000} max={20000} onChange={(v) => set({ position: { ...m.position, x: v as number } })} />
@@ -299,6 +268,7 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
           </div>
         </details>
       )}
+      {m.kind === 'closet' && !m.corner && <BuiltInOptions m={m} set={set} />}
 
       <label className="field">
         <span>Color del cuerpo</span>
@@ -445,5 +415,84 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
       </div>
       </>)}
     </div>
+  );
+}
+
+/** Opciones del clóset empotrado: paredes, marcos, apoyo de entrepaños y cajones en la pared, y el maletero */
+function BuiltInOptions({ m, set }: { m: CabinetModule; set: (patch: Partial<CabinetModule>) => void }) {
+  const bi = m.builtIn ?? {};
+  const tr = m.trunk;
+  const setTr = (patch: Partial<NonNullable<CabinetModule['trunk']>>) => set({ trunk: { ...tr!, ...patch } });
+  const wall = bi.left || bi.right;
+  const doorType = tr?.open ? 'ninguna' : tr?.doorType ?? 'batiente';
+  return (
+    <details className="card pad" style={{ boxShadow: 'none' }} open={!!(wall || tr)}>
+      <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Opciones del Empotrado</summary>
+      <div className="stack" style={{ marginTop: 10, gap: 10 }}>
+        <span className="small muted">Pared a los lados: en vez del lateral va un marco angosto al frente para las bisagras y la pared hace de costado.</span>
+        <div className="row wrap" style={{ gap: 12 }}>
+          <label className="check"><input type="checkbox" checked={!!bi.left} onChange={(e) => set({ builtIn: { ...bi, left: e.target.checked || undefined } })} /> Pared a la izquierda</label>
+          <label className="check"><input type="checkbox" checked={!!bi.right} onChange={(e) => set({ builtIn: { ...bi, right: e.target.checked || undefined } })} /> Pared a la derecha</label>
+        </div>
+        {wall && (
+          <div className="grid2">
+            <NumField label="Fondo del marco" suffix={`mm · auto: ${BUILTIN_FRAME}`} value={bi.frame ?? 'auto'} allowAuto min={40} max={300} onChange={(v) => set({ builtIn: { ...bi, frame: v === 'auto' ? undefined : (v as number) } })} />
+            <label className="field" title="Cuando la columna de la pared tiene entrepaños o cajones">
+              <span>Entrepaños y cajones contra la pared</span>
+              <select className="input" value={bi.support ?? 'lateral'} onChange={(e) => set({ builtIn: { ...bi, support: e.target.value === 'lateral' ? undefined : 'listones' } })}>
+                <option value="lateral">Lateral completo</option>
+                <option value="listones">Listones de carga y tabla para rieles en la pared</option>
+              </select>
+            </label>
+          </div>
+        )}
+        {wall && bi.support === 'listones' && <p className="small muted" style={{ margin: 0 }}>Cada entrepaño llega a la pared y se apoya en un listón de carga atornillado al muro. Donde van cajones, una tabla del alto de los cajones va atornillada a la pared y ahí se instalan los rieles. Listones y tabla salen del mismo material del mueble.</p>}
+        <label className="field" title="Corrido: los laterales suben hasta arriba y el techo del cuerpo es el piso del maletero. Aparte: el maletero es una caja independiente encima (para techos altos)">
+          <span>Maletero arriba</span>
+          <select className="input" value={tr ? tr.mode ?? 'corrido' : 'no'} onChange={(e) => {
+            const v = e.target.value;
+            set({ trunk: v === 'no' ? undefined : { height: tr?.height ?? 450, ...tr, mode: v as 'corrido' | 'aparte' } });
+          }}>
+            <option value="no">Sin maletero</option>
+            <option value="corrido">Corrido (los laterales suben)</option>
+            <option value="aparte">Aparte (caja independiente encima)</option>
+          </select>
+        </label>
+        {tr && (<>
+          <div className="grid2">
+            <NumField label="Alto del maletero" suffix="mm" value={tr.height} min={150} max={1000} onChange={(v) => setTr({ height: v as number })} />
+            <NumField label="Divisiones del maletero" suffix={`auto: ${m.columns.length || 1} (como abajo)`} value={tr.divisions ?? 'auto'} allowAuto min={1} max={10}
+              onChange={(v) => setTr({ divisions: v === 'auto' ? undefined : (v as number), doors: undefined, dividers: undefined })} />
+          </div>
+          <label className="field">
+            <span>Puertas del maletero</span>
+            <select className="input" value={doorType} onChange={(e) => {
+              const v = e.target.value;
+              setTr(v === 'ninguna' ? { open: true } : { open: undefined, doorType: v === 'batiente' ? undefined : (v as 'corrediza' | 'abatible'), doors: undefined });
+            }}>
+              <option value="batiente">Normales (con bisagras)</option>
+              <option value="corrediza">Corredizas</option>
+              <option value="abatible">Abatibles hacia arriba (con pistón)</option>
+              <option value="ninguna">Sin puertas</option>
+            </select>
+          </label>
+          <div className="grid2">
+            {doorType === 'batiente' && (
+              <label className="field"><span>Puertas por división</span>
+                <select className="input" value={tr.doorsPer ?? 'auto'} onChange={(e) => setTr({ doorsPer: e.target.value === 'auto' ? undefined : (Number(e.target.value) as 1 | 2), doors: undefined })}>
+                  <option value="auto">Según el ancho</option>
+                  <option value={1}>1 puerta</option>
+                  <option value={2}>2 puertas</option>
+                </select>
+              </label>
+            )}
+            {doorType === 'corrediza' && (
+              <NumField label="Hojas corredizas" suffix={`auto: ${Math.max(2, Math.ceil(m.width / 1000))}`} value={tr.leaves ?? 'auto'} allowAuto min={2} max={6} onChange={(v) => setTr({ leaves: v === 'auto' ? undefined : (v as number) })} />
+            )}
+            <label className="check"><input type="checkbox" checked={!!tr.shelf} onChange={(e) => setTr({ shelf: e.target.checked || undefined })} /> Entrepaño adentro del maletero</label>
+          </div>
+        </>)}
+      </div>
+    </details>
   );
 }

@@ -1,7 +1,7 @@
 // Accesorios y acabados que se dibujan pero no se cortan: mesón, lavaplatos, estufa,
 // campana, LED, electrodomésticos, butacos y puertas de vidrio. Coordenadas locales del módulo (mm).
 import { DEFAULT_SETTINGS } from './catalog';
-import { hingesForDoor, moduleLayout, pistonsForDoor, SLIDE_CLEARANCE } from './geometry';
+import { hingesForDoor, moduleLayout, pistonsForDoor, SLIDE_CLEARANCE, trunkModule } from './geometry';
 import type { Board, CabinetModule, Part } from './types';
 
 export interface Prim {
@@ -248,18 +248,23 @@ export function hardwarePrims(m: CabinetModule, parts: Part[]): { prim: Prim; gr
     }
   }
 
-  // rieles de puertas corredizas (arriba y abajo)
-  if ((m.sliding ?? 0) > 0) {
+  // rieles de puertas corredizas (arriba y abajo): donde terminan las hojas (con maletero, debajo de él)
+  const rails = (mm: CabinetModule, y0: number, name = '') => {
+    if ((mm.sliding ?? 0) <= 0) return;
     const t = 18;
-    if (m.slidingMount === 'interna') {
+    const top = y0 + mm.height, bot = y0 + Math.max(0, mm.plinth);
+    if (mm.slidingMount === 'interna') {
       // por dentro: bajo el techo y sobre el piso, entre los laterales
-      hw({ name: 'Riel superior', size: [m.width - 2 * t, 20, 2 * t + 18], pos: [t, m.height - t - 20, m.depth - 2 * t - 15], color: ZINC, metal: true });
-      hw({ name: 'Riel inferior', size: [m.width - 2 * t, 8, 2 * t + 18], pos: [t, m.plinth + t, m.depth - 2 * t - 15], color: ZINC, metal: true });
+      hw({ name: `Riel superior${name}`, size: [mm.width - 2 * t, 20, 2 * t + 18], pos: [t, top - t - 20, mm.depth - 2 * t - 15], color: ZINC, metal: true });
+      hw({ name: `Riel inferior${name}`, size: [mm.width - 2 * t, 8, 2 * t + 18], pos: [t, bot + t, mm.depth - 2 * t - 15], color: ZINC, metal: true });
     } else {
-      hw({ name: 'Riel superior', size: [m.width, 20, 2 * t + 20], pos: [0, m.height - 20, m.depth], color: ZINC, metal: true });
-      hw({ name: 'Riel inferior', size: [m.width, 12, 2 * t + 20], pos: [0, m.plinth, m.depth], color: ZINC, metal: true });
+      hw({ name: `Riel superior${name}`, size: [mm.width, 20, 2 * t + 20], pos: [0, top - 20, mm.depth], color: ZINC, metal: true });
+      hw({ name: `Riel inferior${name}`, size: [mm.width, 12, 2 * t + 20], pos: [0, bot, mm.depth], color: ZINC, metal: true });
     }
-  }
+  };
+  const trunk = trunkModule(m);
+  rails(trunk ? { ...m, height: m.height - m.trunk!.height } : m, 0);
+  if (trunk) rails(trunk.tm, trunk.y, ' del maletero');
 
   // base del mueble: patas niveladoras (detrás del zócalo) o losa de cemento
   if (m.plinth > 0 && (m.kind === 'bajo' || m.kind === 'torre' || m.kind === 'closet')) {

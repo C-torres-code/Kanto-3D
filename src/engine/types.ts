@@ -159,8 +159,19 @@ export interface CabinetModule {
   backGroove?: boolean; // fondo de 3 mm metido en ranura (en vez de clavado atrás)
   topRails?: boolean; // bajos: false = sin los travesaños de arriba
   cornerBackBoard?: { long?: boolean; short?: boolean };
-  builtIn?: { left?: boolean; right?: boolean; frame?: number }; // clóset empotrado: pared a ese lado; en vez del lateral va un marco angosto (frame mm de fondo) para las bisagras
-  trunk?: { height: number; mode?: 'corrido' | 'aparte'; doors?: number; dividers?: boolean; open?: boolean }; // maletero arriba: corrido (los laterales suben) o aparte (caja independiente)
+  builtIn?: { left?: boolean; right?: boolean; frame?: number; support?: 'lateral' | 'listones' }; // support: si al lado de la pared hay entrepaños o cajones, lateral completo o listones de carga y tabla para los rieles en la pared // clóset empotrado: pared a ese lado; en vez del lateral va un marco angosto (frame mm de fondo) para las bisagras
+  trunk?: {
+    height: number;
+    mode?: 'corrido' | 'aparte';
+    divisions?: number; // divisiones del maletero (vacío = como las columnas de abajo)
+    doorType?: 'batiente' | 'corrediza' | 'abatible'; // normales, corredizas o abatibles hacia arriba (con pistón)
+    doorsPer?: 1 | 2; // puertas normales por división (vacío = según el ancho)
+    leaves?: number; // hojas corredizas (vacío = según el ancho)
+    shelf?: boolean; // entrepaño adentro del maletero
+    open?: boolean; // sin puertas
+    doors?: number; // (antes) cantidad de puertas
+    dividers?: boolean; // (antes) false = sin divisores
+  }; // maletero arriba: corrido (los laterales suben) o aparte (caja independiente)
   cornerFront?: 'recto' | 'diagonal' | 'curva'; // esquinero en L abierto: frente de piso, techo y entrepaños en L, en diagonal o curvo (óvalo o círculo)
   edgeBand?: { split?: boolean; all?: EdgeType; doors?: EdgeType; rest?: EdgeType }; // cubrecanto: todo igual, o uno para puertas y frentes de cajón y otro para el resto
   obstacles?: Obstacle[]; // (calculado) columnas de la pared que caen dentro del mueble // mueble en L que no va contra la pared: atrás va una lámina del mismo tablero (por dentro de laterales y pisos)
