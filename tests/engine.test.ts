@@ -1092,7 +1092,7 @@ test('mueble en L: travesaño completo en el tramo corto, vertical de soporte, l
   assert.equal(Math.round(corto.size[2]), L - m.depth, 'va de la esquina a la punta');
   assert.ok(parts.some((p) => /vertical de soporte/.test(p.name)));
   const conEstantes = parts.filter((p) => /vertical de soporte/.test(p.name)).length;
-  assert.equal(conEstantes, (parts.filter((p) => p.role === 'estante').length / 2) + 1, 'partido en cada entrepaño');
+  assert.equal(conEstantes, parts.filter((p) => p.role === 'estante').length + 1, 'partido en cada entrepaño');
   const lam = buildModule({ ...m, cornerBackBoard: { long: true, short: true } }, board, back, DEFAULT_SETTINGS).parts;
   assert.equal(lam.filter((p) => p.role === 'fondo' && p.material === 'board').length, 2);
   assert.equal(lam.find((p) => p.role === 'lateral' && p.name === 'Lateral')!.pos[2], 0, 'el lateral llega atrás');
@@ -1174,4 +1174,45 @@ test('esquinero en L con columna: en el fondo largo y en el fondo del lado', () 
     assert.equal(Math.round(fb.pos[0]), side === 'right' ? W - 150 - t : 150, side);
     assert.equal(Math.round(fb.size[2]), 250 + 2 * t);
   }
+});
+
+test('L: piso, techo y entrepaños en una sola pieza; abierto con frente en diagonal o curvo', () => {
+  const m = { ...tpl('bajo-esquinero-l') };
+  const parts = buildModule(m, board, back, DEFAULT_SETTINGS).parts;
+  const pisos = parts.filter((p) => p.role === 'piso');
+  assert.equal(pisos.length, 1, 'una sola pieza');
+  const L = m.corner!.length, X = m.width - m.depth;
+  assert.equal(pisos[0].cut!.width, L - back.thickness, 'se corta el rectángulo completo');
+  assert.equal(pisos[0].cutouts!.length, 1, 'se le quita el sobrante');
+  assert.ok(partBoxes(pisos[0]).length >= 2);
+  assert.equal(parts.filter((p) => p.role === 'techo').length, 1);
+  assert.ok(Math.abs(pisos[0].cut!.edgeMm! - (X + (L - m.depth) + 2 * (m.depth - back.thickness))) < 1, 'canto: frentes y puntas');
+  const al = { ...tpl('alacena-esquinera-l'), columns: [col([sec('abierto', 1)])] };
+  const diag = buildModule({ ...al, cornerFront: 'diagonal' }, board, back, DEFAULT_SETTINGS).parts.find((p) => p.role === 'estante')!;
+  assert.ok(diag.outline && diag.outline.length === 5, 'pentágono');
+  assert.match(diag.name, /diagonal/);
+  const curva = buildModule({ ...al, cornerFront: 'curva' }, board, back, DEFAULT_SETTINGS).parts.find((p) => p.role === 'estante')!;
+  assert.ok(curva.outline!.length > 10);
+  assert.ok(curva.cut!.edgeMm! > diag.cut!.edgeMm!, 'la curva lleva más canto que la diagonal');
+  // la L izquierda refleja la forma
+  const left = buildModule({ ...al, corner: { ...al.corner!, side: 'left' }, cornerFront: 'diagonal' }, board, back, DEFAULT_SETTINGS).parts.find((p) => p.role === 'estante')!;
+  assert.deepEqual(left.outline!.map(([x, z]) => [Math.round(al.width - x), Math.round(z)]).sort(), diag.outline!.map(([x, z]) => [Math.round(x), Math.round(z)]).sort());
+  // con puertas no cambia el frente
+  assert.equal(buildModule({ ...tpl('alacena-esquinera-l'), cornerFront: 'diagonal' }, board, back, DEFAULT_SETTINGS).parts.find((p) => p.role === 'estante')!.outline, undefined);
+});
+
+test('cubrecanto: flexible, rígido o separado (puertas y resto)', () => {
+  const m = { ...tpl('bajo-2p'), position: { x: 0, y: 0, z: 0, rotY: 0 } };
+  const run = (edgeBand?: CabinetModule['edgeBand']) => computeProject({ ...newProject('x'), modules: [{ ...m, edgeBand }] }, catalog);
+  const base = run();
+  assert.equal(base.edgeByType.rigido, 0);
+  assert.equal(base.edgeByType.flexible, base.edgeMeters);
+  const rig = run({ all: 'rigido' });
+  assert.equal(rig.edgeByType.flexible, 0);
+  assert.equal(rig.edgeByType.rigido, base.edgeMeters);
+  assert.ok(rig.budgets.estandar.lines.some((l) => /rígido/.test(l.label)));
+  const sp = run({ split: true, doors: 'rigido', rest: 'flexible' });
+  assert.ok(sp.edgeByType.flexible > 0 && sp.edgeByType.rigido > 0);
+  assert.ok(sp.cutPieces.filter((c) => c.edgeType === 'rigido').every((c) => /Puerta/.test(c.name)));
+  assert.ok(Math.abs(sp.edgeByType.flexible + sp.edgeByType.rigido - base.edgeMeters) <= 0.2);
 });

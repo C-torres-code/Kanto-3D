@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type ColumnAppliance, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
+import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type EdgeType, type ColumnAppliance, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
 import { useCatalog, useStore } from '../store';
 import { NumField } from './fields';
 import { FrontView } from './FrontView';
@@ -112,6 +112,16 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
           <label className="check"><input type="checkbox" checked={!!m.cornerBackBoard?.long} onChange={(e) => set({ cornerBackBoard: { ...m.cornerBackBoard, long: e.target.checked || undefined } })} /> Tramo largo</label>
           <label className="check"><input type="checkbox" checked={!!m.cornerBackBoard?.short} onChange={(e) => set({ cornerBackBoard: { ...m.cornerBackBoard, short: e.target.checked || undefined } })} /> Tramo corto</label>
         </div>
+      )}
+      {m.corner && m.kind === 'alto' && (m.columns[0]?.sections[0]?.kind === 'abierto' || m.columns[0]?.sections[0]?.kind === 'estantes') && (
+        <label className="field" title="Cómo se corta el frente del piso, el techo y los entrepaños en L, de un lateral al otro">
+          <span>Frente de las piezas en L</span>
+          <select className="input" value={m.cornerFront ?? 'recto'} onChange={(e) => set({ cornerFront: e.target.value === 'recto' ? undefined : e.target.value as CabinetModule['cornerFront'] })}>
+            <option value="recto">En L (recto)</option>
+            <option value="diagonal">En diagonal (de un lateral al otro)</option>
+            <option value="curva">Curvo (óvalo o círculo)</option>
+          </select>
+        </label>
       )}
       <div className="grid3">
         <NumField label="Altura de la base" value={m.plinth} min={0} max={200} onChange={(v) => { const p = Math.max(0, v as number); set({ plinth: p, height: m.height + (p - Math.max(0, m.plinth)) }); }} />
@@ -272,6 +282,31 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
           </select>
         </div>
       </label>
+      <label className="field" title="Flexible: 1 mm. Rígido: 3 mm. Puede ir uno en las puertas y frentes de cajón y otro en el resto del mueble">
+        <span>Cubrecanto</span>
+        <select className="input" value={m.edgeBand?.split ? 'separado' : m.edgeBand?.all ?? 'flexible'} onChange={(e) => {
+          const v = e.target.value;
+          set({ edgeBand: v === 'separado' ? { split: true, doors: m.edgeBand?.doors ?? 'rigido', rest: m.edgeBand?.rest ?? 'flexible' } : v === 'flexible' ? undefined : { all: v as EdgeType } });
+        }}>
+          <option value="flexible">Flexible 1 mm (todo el mueble)</option>
+          <option value="rigido">Rígido 3 mm (todo el mueble)</option>
+          <option value="separado">Uno para las puertas y otro para el resto</option>
+        </select>
+      </label>
+      {m.edgeBand?.split && (
+        <div className="grid3">
+          <label className="field"><span>Cubrecanto para las puertas (y frentes de cajón)</span>
+            <select className="input" value={m.edgeBand.doors ?? 'flexible'} onChange={(e) => set({ edgeBand: { ...m.edgeBand, doors: e.target.value as EdgeType } })}>
+              <option value="flexible">Flexible 1 mm</option><option value="rigido">Rígido 3 mm</option>
+            </select>
+          </label>
+          <label className="field"><span>Cubrecanto para el resto del mueble</span>
+            <select className="input" value={m.edgeBand.rest ?? 'flexible'} onChange={(e) => set({ edgeBand: { ...m.edgeBand, rest: e.target.value as EdgeType } })}>
+              <option value="flexible">Flexible 1 mm</option><option value="rigido">Rígido 3 mm</option>
+            </select>
+          </label>
+        </div>
+      )}
       <label className="field">
         <span>Fondo (trasero)</span>
         <select className="input" value={m.backId} onChange={(e) => set({ backId: e.target.value })}>

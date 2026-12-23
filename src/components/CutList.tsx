@@ -45,7 +45,7 @@ export function CutList({ project, result }: { project: Project; result: Project
           ))}
         </tbody>
       </table>
-      <p className="muted small">Largo = sentido de la veta. Canto: L = lados largos, A = lados anchos.</p>
+      <p className="muted small">Largo = sentido de la veta. Canto: L = lados largos, A = lados anchos; en mm = canto de una pieza en L o con forma.</p>
 
       <div className="row">
         <h3 className="grow">Lista de compras de herrajes</h3>
@@ -67,7 +67,7 @@ export function CutList({ project, result }: { project: Project; result: Project
           {result.finishes.ledMeters > 0 && <tr><td>Cinta LED + fuente</td><td className="n">{result.finishes.ledMeters} m</td></tr>}
           {result.finishes.countertopMeters > 0 && <tr><td>Mesón (metro lineal)</td><td className="n">{result.finishes.countertopMeters} m</td></tr>}
           <tr><td>Tornillos 4×50 y 4×16 (aprox.)</td><td className="n">{hw.screws}</td></tr>
-          <tr><td>Cubrecanto (incluye {catalog.settings.edgeExtraPercent}% extra)</td><td className="n">{result.edgeMeters} m</td></tr>
+          {edgeRows(result).map(([label, v]) => <tr key={label}><td>{label} (incluye {catalog.settings.edgeExtraPercent}% extra)</td><td className="n">{v} m</td></tr>)}
         </tbody>
       </table>
 
@@ -151,7 +151,7 @@ function SupplierPrint({ project, result }: { project: Project; result: ProjectR
       <table style={{ marginTop: 10 }}>
         <tbody>
           <tr><td>Total de piezas</td><td style={{ textAlign: 'right' }}>{result.pieceCount}</td></tr>
-          <tr><td>Cubrecanto (incluye {s.edgeExtraPercent}% extra)</td><td style={{ textAlign: 'right' }}>{result.edgeMeters} m</td></tr>
+          {edgeRows(result).map(([label, v]) => <tr key={label}><td>{label} (incluye {s.edgeExtraPercent}% extra)</td><td style={{ textAlign: 'right' }}>{v} m</td></tr>)}
         </tbody>
       </table>
       <p style={{ fontSize: 11, color: '#555', marginTop: 16 }}>Recibido por: ______________________ &nbsp;&nbsp; Fecha de entrega: ______________</p>
@@ -177,7 +177,7 @@ function GuidePrint({ project, result }: { project: Project; result: ProjectResu
     ['Patas niveladoras', hw.legs],
     ['Tubo de colgar (m)', hw.rails > 0 ? Math.ceil(hw.rails * 10) / 10 : 0],
     ['Tornillos (aprox.)', hw.screws],
-    ['Cubrecanto (m)', result.edgeMeters],
+    ...edgeRows(result).map(([label, v]) => [`${label} (m)`, v] as [string, number]),
   ];
   return (
     <div className="print-only print-portal doc guide-print">
@@ -194,13 +194,13 @@ function GuidePrint({ project, result }: { project: Project; result: ProjectResu
             <h2>{idx + 1}. {m.name} <span style={{ fontWeight: 400, fontSize: 13 }}>{m.width} × {m.height} × {m.depth} mm{m.corner ? ` · en L, ${m.corner.length} mm en la otra pared` : ''}</span></h2>
             <table>
               <thead><tr><th>Pieza</th><th>Cant</th><th>Largo</th><th>Ancho</th><th>Canto</th><th>Material</th></tr></thead>
-              <tbody>{pieces.map((p) => <tr key={p.key}><td>{p.name}</td><td>{p.qty}</td><td>{p.length}</td><td>{p.width}</td><td>{edgeLabel(p.edges)}</td><td>{materialName(catalog, p.materialId)}</td></tr>)}</tbody>
+              <tbody>{pieces.map((p) => <tr key={p.key}><td>{p.name}</td><td>{p.qty}</td><td>{p.length}</td><td>{p.width}</td><td>{edgeLabel(p.edges, p.edgeMm, p.edgeType)}</td><td>{materialName(catalog, p.materialId)}</td></tr>)}</tbody>
             </table>
             <ol className="steps">{assemblySteps(m, result.partsByModule[m.id] ?? []).map((st, i) => <li key={i}><b>{st.title}.</b> {st.detail}</li>)}</ol>
           </section>
         );
       })}
-      <p style={{ fontSize: 11, color: '#555' }}>Largo = sentido de la veta. Canto: L = lados largos, A = lados anchos. Medidas en milímetros.</p>
+      <p style={{ fontSize: 11, color: '#555' }}>Largo = sentido de la veta. Canto: L = lados largos, A = lados anchos; en mm = canto de una pieza en L o con forma. Medidas en milímetros.</p>
     </div>
   );
 }
@@ -212,7 +212,7 @@ function Labels({ project, result }: { project: Project; result: ProjectResult }
   let n = 1;
   for (const p of result.cutPieces) {
     for (let i = 0; i < p.qty; i++) {
-      labels.push({ code: String(n++).padStart(3, '0'), name: p.name, module: p.moduleName, size: `${p.length} × ${p.width}`, edge: edgeLabel(p.edges), mat: materialName(catalog, p.materialId) });
+      labels.push({ code: String(n++).padStart(3, '0'), name: p.name, module: p.moduleName, size: `${p.length} × ${p.width}`, edge: edgeLabel(p.edges, p.edgeMm, p.edgeType), mat: materialName(catalog, p.materialId) });
     }
   }
   return (
@@ -250,4 +250,11 @@ function Group({ title, pieces }: { title: string; pieces: ProjectResult['cutPie
       })}
     </>
   );
+}
+
+/** filas de cubrecanto: una por tipo que se usa */
+function edgeRows(result: ProjectResult): [string, number][] {
+  const e = result.edgeByType;
+  if (e.flexible > 0 && e.rigido > 0) return [['Cubrecanto flexible 1 mm', e.flexible], ['Cubrecanto rígido 3 mm', e.rigido]];
+  return [[e.rigido > 0 ? 'Cubrecanto rígido 3 mm' : 'Cubrecanto flexible 1 mm', result.edgeMeters]];
 }

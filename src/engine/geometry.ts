@@ -634,10 +634,37 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
   // laterales entre piso y techo; piso y techo en L llegan hasta los bordes de afuera
   add('lateral', 'Lateral', [t, Hi, D - cA], [0, y0, cA], 'board', { length: Hi, width: D - cA, edges: E(true) });
   add('lateral', 'Lateral (punta de la L)', [D - cB, Hi, t], [X, y0, L - t], 'board', { length: Hi, width: D - cB, edges: E(true) }, true);
-  for (const [role, name, y] of [['piso', 'Piso', yb], ['techo', 'Techo', H - t]] as const) {
-    add(role, `${name} en L (tramo largo)`, [W - cB, t, D - cA], [0, y, cA], 'board', { length: W - cB, width: D - cA, edges: { l1: true, l2: false, a1: true, a2: false } });
-    add(role, `${name} en L (tramo corto)`, [D - cB, t, L - D], [X, y, D], 'board', { length: L - D, width: D - cB, edges: { l1: true, l2: false, a1: false, a2: true } }, true);
-  }
+  // piso, techo y entrepaños en L: una sola pieza. Se corta el rectángulo completo (ancho × largo) y se le quita el sobrante
+  // de la esquina (fx, fz = donde va el frente de cada tramo). Abierto: el frente puede ir en diagonal o curvo.
+  const openL = sec0?.kind === 'abierto' || sec0?.kind === 'estantes';
+  const front = openL && m.kind === 'alto' ? m.cornerFront ?? 'recto' : 'recto'; // alacenas abiertas
+  const lPiece = (role: PartRole, name: string, x0: number, x1: number, z0: number, z1: number, fx: number, fz: number, y: number, ends: boolean) => {
+    const a = fx - x0, b = z1 - fz; // lo que se quita: a (a lo largo del tramo largo) × b (a lo largo del tramo corto)
+    const ends2 = ends ? (fz - z0) + (x1 - fx) : 0; // las dos puntas, cuando se ven
+    if (front === 'recto') {
+      const pc = add(role, `${name} en L (una pieza: corta ${Math.round(x1 - x0)} × ${Math.round(z1 - z0)} y quita el sobrante de ${Math.round(a)} × ${Math.round(b)})`, [x1 - x0, t, z1 - z0], [x0, y, z0], 'board',
+        { length: x1 - x0, width: z1 - z0, edges: E(), edgeMm: a + b + ends2 });
+      pc.cutouts = [{ pos: [x0 - 1, y - 1, fz], size: [a + 1, t + 2, b + 1] }];
+      return pc;
+    }
+    // frente de la punta del tramo largo (x0, fz) a la punta del tramo corto (fx, z1)
+    let pts: [number, number][];
+    let fl: number;
+    if (front === 'diagonal') {
+      pts = [[x0, fz], [fx, z1]];
+      fl = Math.hypot(a, b);
+    } else {
+      // cuarto de óvalo (círculo si los dos lados son iguales) con centro en la esquina de adentro: sale hacia el frente
+      pts = [];
+      for (let k = 0; k <= 16; k++) { const th = (k / 16) * (Math.PI / 2); pts.push([fx - a * Math.cos(th), fz + b * Math.sin(th)]); }
+      fl = (Math.PI / 4) * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))); // cuarto del perímetro (Ramanujan)
+    }
+    const pc = add(role, `${name} en L (una pieza ${front === 'diagonal' ? 'con frente en diagonal' : 'con frente curvo'}: corta ${Math.round(x1 - x0)} × ${Math.round(z1 - z0)})`, [x1 - x0, t, z1 - z0], [x0, y, z0], 'board',
+      { length: x1 - x0, width: z1 - z0, edges: E(), edgeMm: fl + ends2 });
+    pc.outline = [[x0, z0], [x1, z0], [x1, z1], ...[...pts].reverse(), [x0, fz]].filter((q, i, arr) => i === 0 || Math.hypot(q[0] - arr[i - 1][0], q[1] - arr[i - 1][1]) > 0.1) as [number, number][];
+    return pc;
+  };
+  for (const [role, name, y] of [['piso', 'Piso', yb], ['techo', 'Techo', H - t]] as const) lPiece(role, name, 0, W - cB, cA, L, X, D, y, true);
   const railH = hasFrontRail(m) && topGap > 0 ? frontRailHeight(m, topGap) : 0;
   // Travesaños delanteros arriba (con mesón): el del tramo corto va completo, desde la esquina hasta la punta;
   // el del tramo largo llega hasta él
@@ -661,15 +688,13 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     if (boardB) add('fondo', 'Lámina de atrás (tramo corto, mismo tablero)', [t, Hi, L - t - iA], [W - t, y0, iA], 'board', { length: Hi, width: L - t - iA, edges: E() }, true);
     else add('fondo', 'Fondo (pared del lado)', [bt, bh, L - (boardA ? 0 : bt) - 2], [W - bt, yb + 2, boardA ? 0 : bt], 'back', { length: bh, width: L - (boardA ? 0 : bt) - 2, edges: E() }, true);
   }
-  // Entrepaños en L (dos piezas)
-  const openL = sec0?.kind === 'abierto' || sec0?.kind === 'estantes';
+  // Entrepaños en L (una pieza)
   const space = Hi;
   const shelfYs: number[] = [];
   for (let q = 1; q <= shelves; q++) {
     const yy = y0 + (q * space) / (shelves + 1) - t / 2;
     shelfYs.push(yy);
-    add('estante', 'Entrepaño en L (tramo largo)', [W - iB - t - 2, t, D - iA - SHELF_SETBACK], [t + 1, yy, iA], 'board', { length: W - iB - t - 2, width: D - iA - SHELF_SETBACK, edges: E(true) });
-    add('estante', 'Entrepaño en L (tramo corto)', [D - iB - SHELF_SETBACK - t, t, L - t - D + SHELF_SETBACK - 1], [X + t + SHELF_SETBACK, yy, D - SHELF_SETBACK], 'board', { length: L - t - D + SHELF_SETBACK - 1, width: D - iB - SHELF_SETBACK - t, edges: E(true) }, true);
+    lPiece('estante', 'Entrepaño', t + 1, W - iB - 1, iA, L - t - 1, X + t + SHELF_SETBACK, D - SHELF_SETBACK, yy, false);
     hw.shelfSupports += 6;
   }
   // Travesaño vertical de soporte atrás, en la esquina de adentro (15 mm antes del fondo del lado):
@@ -734,10 +759,10 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
       type Bx = { pos: [number, number, number]; size: [number, number, number] };
       const rot = (b: Bx): Bx => ({ pos: [b.pos[2], b.pos[1], W - b.pos[0] - b.size[0]], size: [b.size[2], b.size[1], b.size[0]] });
       const back = (b: Bx): Bx => ({ pos: [W - b.pos[2] - b.size[2], b.pos[1], b.pos[0]], size: [b.size[2], b.size[1], b.size[0]] });
-      const each = (f: (b: Bx) => Bx) => { for (const q of parts) { const r = f(q); q.pos = r.pos; q.size = r.size; if (q.cutouts) q.cutouts = q.cutouts.map(f); } };
-      each(rot);
+      const each = (f: (b: Bx) => Bx, fp: (x: number, z: number) => [number, number]) => { for (const q of parts) { const r = f(q); q.pos = r.pos; q.size = r.size; if (q.cutouts) q.cutouts = q.cutouts.map(f); if (q.outline) q.outline = q.outline.map(([x, z]) => fp(x, z)); } };
+      each(rot, (x, z) => [z, W - x]);
       applyObstacles({ ...m, width: L, obstacles: obsB }, parts, t, iB, y0, Hi, warn, nid);
-      each(back);
+      each(back, (x, z) => [W - z, x]);
     }
   }
 
@@ -746,6 +771,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     for (const q of parts) {
       q.pos = [W - q.pos[0] - q.size[0], q.pos[1], q.pos[2]];
       if (q.cutouts) q.cutouts = q.cutouts.map((c) => ({ pos: [W - c.pos[0] - c.size[0], c.pos[1], c.pos[2]] as [number, number, number], size: c.size }));
+      if (q.outline) q.outline = q.outline.map(([x, z]) => [W - x, z] as [number, number]).reverse();
       if (q.group?.pivot) q.group.pivot = [W - q.group.pivot[0], q.group.pivot[1], q.group.pivot[2]];
       if (q.group?.hinge) q.group.hinge = q.group.hinge === 'left' ? 'right' : 'left';
       if (q.group?.face) q.group.face = q.group.face === 'x-' ? 'x+' : 'x-';

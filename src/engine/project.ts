@@ -2,7 +2,7 @@ import { normalizePrices, TIERS } from './catalog';
 import { addHardware, buildModule, emptyHardware, moduleObstacles } from './geometry';
 import { optimize, type OptimizerPiece } from './optimizer';
 import type {
-  BackBoard, Board, BudgetLine, CutPiece, HardwareCount, MaterialPlan, Part, Prices, Project, Settings, Tier, TierBudget, Warning,
+  BackBoard, Board, BudgetLine, CabinetModule, CutPiece, EdgeType, HardwareCount, MaterialPlan, Part, Prices, Project, Settings, Tier, TierBudget, Warning,
 } from './types';
 
 export interface Catalog {
@@ -19,6 +19,7 @@ export interface ProjectResult {
   warnings: Warning[];
   plans: MaterialPlan[];
   edgeMeters: number;
+  edgeByType: Record<EdgeType, number>; // metros de cada cubrecanto (con el extra)
   pieceCount: number;
   budgets: Record<Tier, TierBudget>;
   finishes: FinishQuantities;
@@ -83,10 +84,12 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
           e = { l1: e.a1, l2: e.a2, a1: e.l1, a2: e.l2 };
         }
       }
-      const key = `${m.id}|${materialId}|${p.name}|${L}|${A}|${+e.l1}${+e.l2}${+e.a1}${+e.a2}${isFront ? '|f' : ''}`;
+      const edgeType = edgeTypeFor(m, p.role);
+      const edgeMm = p.cut.edgeMm;
+      const key = `${m.id}|${materialId}|${p.name}|${L}|${A}|${+e.l1}${+e.l2}${+e.a1}${+e.a2}${isFront ? '|f' : ''}|${edgeType}|${edgeMm ?? ''}`;
       const ex = pieceMap.get(key);
       if (ex) ex.qty += 1;
-      else pieceMap.set(key, { key, moduleName: m.name, name: p.name, qty: 1, length: L, width: A, edges: { ...e }, materialId, materialKind: p.material === 'back' ? 'back' : 'board', front: isFront });
+      else pieceMap.set(key, { key, moduleName: m.name, name: p.name, qty: 1, length: L, width: A, edges: { ...e }, ...(edgeMm ? { edgeMm: Math.round(edgeMm) } : {}), edgeType, materialId, materialKind: p.material === 'back' ? 'back' : 'board', front: isFront });
     }
   }
 
@@ -116,17 +119,22 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
   }
   plans.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'board' ? -1 : 1));
 
-  const edgeRaw = cutPieces.reduce((s, cp) => s + cp.qty * ((+cp.edges.l1 + +cp.edges.l2) * cp.length + (+cp.edges.a1 + +cp.edges.a2) * cp.width), 0) / 1000;
-  const edgeMeters = Math.ceil(edgeRaw * (1 + settings.edgeExtraPercent / 100) * 10) / 10;
+  const edgeOf = (cp: CutPiece) => cp.edgeMm ?? (+cp.edges.l1 + +cp.edges.l2) * cp.length + (+cp.edges.a1 + +cp.edges.a2) * cp.width;
+  const edgeByType = {} as Record<EdgeType, number>;
+  for (const ty of ['flexible', 'rigido'] as const) {
+    const raw = cutPieces.filter((cp) => (cp.edgeType ?? 'flexible') === ty).reduce((s, cp) => s + cp.qty * edgeOf(cp), 0) / 1000;
+    edgeByType[ty] = Math.ceil(raw * (1 + settings.edgeExtraPercent / 100) * 10) / 10;
+  }
+  const edgeMeters = Math.round((edgeByType.flexible + edgeByType.rigido) * 10) / 10;
   const pieceCount = cutPieces.reduce((s, c) => s + c.qty, 0);
 
   const finishes = finishQuantities(project);
   const budgets = {} as Record<Tier, TierBudget>;
   for (const tier of TIERS) {
-    budgets[tier] = computeBudget(tier, plans, catalog, hardware, edgeMeters, prices, settings, finishes, project);
+    budgets[tier] = computeBudget(tier, plans, catalog, hardware, edgeByType, prices, settings, finishes, project);
   }
 
-  return { partsByModule, cutPieces, hardware, warnings, plans, edgeMeters, pieceCount, budgets, finishes };
+  return { partsByModule, cutPieces, hardware, warnings, plans, edgeMeters, edgeByType, pieceCount, budgets, finishes };
 }
 
 export interface FinishQuantities { countertopMeters: number; ledMeters: number; linearMeters: number }
@@ -145,7 +153,7 @@ export function finishQuantities(project: Project): FinishQuantities {
   return { countertopMeters: Math.round(countertop * 100) / 100, ledMeters: Math.round(led * 100) / 100, linearMeters: Math.round(linear * 100) / 100 };
 }
 
-function computeBudget(tier: Tier, plans: MaterialPlan[], catalog: Catalog, hw: HardwareCount, edgeMeters: number, rawPrices: Prices, settings: Settings, fin: FinishQuantities, project: Project): TierBudget {
+function computeBudget(tier: Tier, plans: MaterialPlan[], catalog: Catalog, hw: HardwareCount, edge: Record<EdgeType, number>, rawPrices: Prices, settings: Settings, fin: FinishQuantities, project: Project): TierBudget {
   const prices = normalizePrices(rawPrices);
   const lines: BudgetLine[] = [];
   for (const plan of plans) {
@@ -153,7 +161,9 @@ function computeBudget(tier: Tier, plans: MaterialPlan[], catalog: Catalog, hw: 
     const mat = plan.kind === 'back' ? findBack(catalog, plan.materialId) : findBoard(catalog, plan.materialId);
     lines.push({ label: `Hojas ${plan.materialName}`, qty: plan.sheets.length, unit: 'hoja', unitPrice: mat.price, total: plan.sheets.length * mat.price });
   }
-  if (edgeMeters > 0) lines.push({ label: 'Cubrecanto', qty: edgeMeters, unit: 'm', unitPrice: prices.edgePerMeter, total: Math.round(edgeMeters * prices.edgePerMeter) });
+  const rigidPrice = prices.edgeRigidPerMeter ?? 3500;
+  if (edge.flexible > 0) lines.push({ label: edge.rigido > 0 ? 'Cubrecanto flexible (1 mm)' : 'Cubrecanto', qty: edge.flexible, unit: 'm', unitPrice: prices.edgePerMeter, total: Math.round(edge.flexible * prices.edgePerMeter) });
+  if (edge.rigido > 0) lines.push({ label: 'Cubrecanto rígido (3 mm)', qty: edge.rigido, unit: 'm', unitPrice: rigidPrice, total: Math.round(edge.rigido * rigidPrice) });
   // "Sin herrajes": solo los muebles (no lleva bisagras, correderas, tiradores, soportes, pistones, kits, rieles ni patas)
   const noHw = tier === 'sin_herrajes';
   const h = prices.hardware[noHw ? 'basico' : tier];
@@ -190,9 +200,19 @@ export function formatMoney(v: number, currency = 'COP') {
   return new Intl.NumberFormat('es-CO', { style: 'currency', currency, maximumFractionDigits: 0 }).format(v);
 }
 
-export function edgeLabel(e: { l1: boolean; l2: boolean; a1: boolean; a2: boolean }) {
+/** cubrecanto de una pieza según el mueble: puertas y frentes de cajón con uno, el resto con otro */
+export function edgeTypeFor(m: Pick<CabinetModule, 'edgeBand'>, role: Part['role']): EdgeType {
+  const b = m.edgeBand;
+  if (!b) return 'flexible';
+  if (!b.split) return b.all ?? 'flexible';
+  return (role === 'puerta' || role === 'frente_cajon' ? b.doors : b.rest) ?? 'flexible';
+}
+
+export function edgeLabel(e: { l1: boolean; l2: boolean; a1: boolean; a2: boolean }, edgeMm?: number, type?: EdgeType) {
+  const tag = type === 'rigido' ? ' (rígido)' : '';
+  if (edgeMm) return `${Math.round(edgeMm)} mm${tag}`;
   const l = +e.l1 + +e.l2;
   const a = +e.a1 + +e.a2;
   if (!l && !a) return 'sin canto';
-  return [l ? `${l}L` : '', a ? `${a}A` : ''].filter(Boolean).join('+');
+  return [l ? `${l}L` : '', a ? `${a}A` : ''].filter(Boolean).join('+') + tag;
 }

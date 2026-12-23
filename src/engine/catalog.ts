@@ -56,6 +56,7 @@ export const DEFAULT_BACKS: BackBoard[] = [
 
 export const DEFAULT_PRICES: Prices = {
   edgePerMeter: 1300,
+  edgeRigidPerMeter: 3500,
   countertopPerMeter: 0,
   glassDoorPerM2: 320000,
   ledPerMeter: 28000,

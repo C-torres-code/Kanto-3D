@@ -127,7 +127,8 @@ export function SettingsPage() {
         </div>
         <p className="muted small" style={{ margin: 0 }}>Bisagra esquinera: une las dos puertas del esquinero en L. Gato hidráulico: para puertas que abren hacia arriba. Así recomiendas herrajes básicos, estándar o premium.</p>
         <div className="grid3">
-          <NumField label="Cubrecanto por metro" value={prices.edgePerMeter} max={100000} onChange={(v) => s.setPrices({ ...prices, edgePerMeter: v as number })} />
+          <NumField label="Cubrecanto flexible 1 mm por metro" value={prices.edgePerMeter} max={100000} onChange={(v) => s.setPrices({ ...prices, edgePerMeter: v as number })} />
+          <NumField label="Cubrecanto rígido 3 mm por metro" value={prices.edgeRigidPerMeter ?? 3500} max={100000} onChange={(v) => s.setPrices({ ...prices, edgeRigidPerMeter: v as number })} />
           <NumField label="Extras fijos" suffix="transporte, instalación" value={prices.extras} max={100000000} onChange={(v) => s.setPrices({ ...prices, extras: v as number })} />
         </div>
         <h3>Acabados</h3>

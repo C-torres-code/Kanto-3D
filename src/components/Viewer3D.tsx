@@ -339,9 +339,35 @@ function ModuleMesh({ m, parts, board, front, back, selected, open, openIds, onT
 }
 
 function PartMesh(props: { p: Part; mat: Mat; selected: boolean; offset?: [number, number, number]; xray?: boolean; carcass?: boolean }) {
+  // pieza horizontal con forma (piso, techo o entrepaño en L con frente en diagonal o curvo)
+  if (props.p.outline?.length) return <OutlineMesh {...props} />;
   // una pieza con destaje (divisor bajo el travesaño completo) se dibuja como dos cajas
   if (props.p.cutouts?.length) return <>{partBoxes(props.p).map((bx, i) => <BoxMesh key={i} {...props} size={bx.size} pos={bx.pos} />)}</>;
   return <BoxMesh {...props} size={props.p.size} pos={props.p.pos} />;
+}
+
+function OutlineMesh({ p, mat, selected, offset = [0, 0, 0], xray = false, carcass = false }: { p: Part; mat: Mat; selected: boolean; offset?: [number, number, number]; xray?: boolean; carcass?: boolean }) {
+  const geo = useMemo(() => {
+    const pts = p.outline!;
+    const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z)));
+    const g = new THREE.ExtrudeGeometry(shape, { depth: p.size[1], bevelEnabled: false, curveSegments: 1 });
+    // textura: de 0 a 1 en el rectángulo de la pieza (como en las cajas)
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+    const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
+    const x0 = Math.min(...xs), z0 = Math.min(...zs), w = Math.max(...xs) - x0 || 1, d = Math.max(...zs) - z0 || 1;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - x0) / w, (uv.getY(i) - z0) / d);
+    uv.needsUpdate = true;
+    return g;
+  }, [p.outline, p.size]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  const opacity = !xray ? 1 : carcass ? 0.22 : 0.08;
+  // la forma está en (x, z); al girarla 90° en X queda acostada y se extruye hacia abajo
+  return (
+    <mesh geometry={geo} rotation-x={Math.PI / 2} position={[-offset[0], p.pos[1] + p.size[1] - offset[1], -offset[2]]} castShadow={!xray} receiveShadow={!xray}>
+      <meshStandardMaterial key={`${xray ? 'x' : 'o'}-${mat.map ? 'tx' : 'liso'}`} color={mat.color} map={mat.map ?? undefined} roughness={0.55} metalness={0.02} transparent={xray} opacity={opacity} depthWrite={!xray} side={THREE.DoubleSide} />
+      <Edges threshold={15} color={selected ? '#F26B1D' : xray ? '#4a90c2' : '#6b6560'} />
+    </mesh>
+  );
 }
 
 function BoxMesh({ mat, selected, offset = [0, 0, 0], xray = false, carcass = false, size, pos }: { p: Part; mat: Mat; selected: boolean; offset?: [number, number, number]; xray?: boolean; carcass?: boolean; size: [number, number, number]; pos: [number, number, number] }) {

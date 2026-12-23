@@ -45,7 +45,8 @@ export function cutListText(project: Project, result: ProjectResult, catalog: Ca
     }
   }
   lines.push('');
-  lines.push(`Cubrecanto total aprox.: ${result.edgeMeters} m`);
+  if (result.edgeByType?.flexible > 0 && result.edgeByType?.rigido > 0) lines.push(`Cubrecanto aprox.: ${result.edgeByType.flexible} m flexible (1 mm) y ${result.edgeByType.rigido} m rígido (3 mm)`);
+  else lines.push(`Cubrecanto ${result.edgeByType?.rigido > 0 ? 'rígido (3 mm)' : 'flexible (1 mm)'} total aprox.: ${result.edgeMeters} m`);
   return lines.join('\n');
 }
 
