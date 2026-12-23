@@ -14,13 +14,19 @@ export function col(sections: Section[], width: number | 'auto' = 'auto'): Colum
 
 export interface Template {
   id: string;
-  category: 'Cocina' | 'Clóset' | 'Sala' | 'Baño' | 'Oficina' | 'Lavandería';
+  category: 'Cocina' | 'Clóset' | 'Clóset empotrado' | 'Sala' | 'Baño' | 'Oficina' | 'Lavandería';
   name: string;
   description: string;
   make: () => Omit<CabinetModule, 'id' | 'position' | 'boardId' | 'backId'>;
 }
 
 const base = (kind: ModuleKind, width: number, height: number, depth: number, plinth: number, columns: Column[], name: string): Omit<CabinetModule, 'id' | 'position' | 'boardId' | 'backId'> => ({ kind, width, height, depth, plinth, columns, name });
+
+// Clóset empotrado: entre paredes, sin fondo (la pared hace de fondo) y con marcos a la pared en vez de laterales.
+// Medidas de referencia: 600 de fondo, 2400 al techo, zócalo de 80, maletero de 450 arriba.
+const emp = (width: number, columns: Column[], name: string, extra: Partial<CabinetModule> = {}): Omit<CabinetModule, 'id' | 'position' | 'boardId' | 'backId'> =>
+  ({ ...base('closet', width, 2400, 600, 80, columns, name), back: 'sin', builtIn: { left: true, right: true }, trunk: { height: 450, mode: 'corrido' }, ...extra });
+const colgador = (label = 'Colgador largo') => sec('puertas', 2, 'auto', { rails: 1, label });
 
 export const TEMPLATES: Template[] = [
   { id: 'bajo-2p', category: 'Cocina', name: 'Bajo 2 puertas', description: 'Gabinete bajo con entrepaño', make: () => base('bajo', 800, 870, 560, 100, [col([sec('puertas', 2, 'auto', { shelves: 1 })])], 'Bajo 2 puertas') },
@@ -48,6 +54,13 @@ export const TEMPLATES: Template[] = [
   { id: 'nevera', category: 'Cocina', name: 'Espacio nevera', description: 'Nevera de referencia (no se corta)', make: () => ({ ...base('electro', 700, 1800, 680, 0, [], 'Nevera'), extras: { appliance: 'nevera' as const } }) },
   { id: 'closet-colgadero', category: 'Clóset', name: 'Cuerpo colgadero', description: 'Tubo largo y maletero', make: () => base('closet', 900, 2400, 580, 80, [col([sec('puertas', 2, 'auto', { rails: 1 }), sec('puertas', 2, 420)])], 'Cuerpo colgadero') },
   { id: 'closet-cajonera', category: 'Clóset', name: 'Cuerpo cajonera', description: 'Cajones, entrepaños y maletero', make: () => base('closet', 800, 2400, 580, 80, [col([sec('cajones', 3, 560), sec('puertas', 2, 'auto', { shelves: 3 }), sec('puertas', 2, 420)])], 'Cuerpo cajonera') },
+  { id: 'emp-2c', category: 'Clóset empotrado', name: 'Empotrado 2 cuerpos con maletero', description: 'Colgador y torre de cajones con repisas · maletero corrido', make: () => emp(1600, [col([colgador()]), col([sec('cajones', 3, 600), sec('puertas', 2, 'auto', { shelves: 3 })])], 'Clóset empotrado 2 cuerpos', { builtIn: { left: true, right: false } }) },
+  { id: 'emp-3c', category: 'Clóset empotrado', name: 'Empotrado 3 cuerpos, cajones al centro', description: 'Colgadores a los lados, cajones y repisas al centro · maletero', make: () => emp(2400, [col([colgador()]), col([sec('cajones', 4, 760), sec('puertas', 2, 'auto', { shelves: 3 })], 700), col([colgador()])], 'Clóset empotrado 3 cuerpos') },
+  { id: 'emp-zapatera', category: 'Clóset empotrado', name: 'Empotrado con zapatera al centro', description: 'Zapatera, cajones y repisas al centro, colgadores a los lados · maletero', make: () => emp(2400, [col([colgador()]), col([sec('puertas', 2, 600, { shelves: 3, label: 'Zapatera' }), sec('cajones', 2, 400), sec('puertas', 2, 'auto', { shelves: 2 })], 700), col([colgador('Colgador doble')].map((q) => ({ ...q, rails: 2 })))], 'Clóset empotrado con zapatera') },
+  { id: 'emp-doble', category: 'Clóset empotrado', name: 'Empotrado colgador doble y repisas', description: 'Dos tubos (ropa corta), colgador largo y repisas · maletero', make: () => emp(2000, [col([{ ...colgador('Colgador doble (ropa corta)'), rails: 2 }]), col([sec('puertas', 1, 'auto', { shelves: 5, label: 'Repisas' })], 500), col([colgador()])], 'Clóset empotrado colgador doble') },
+  { id: 'emp-peinadora', category: 'Clóset empotrado', name: 'Empotrado con espacio para peinadora', description: 'Colgador, peinadora con espejo y cajonera · maletero', make: () => emp(2400, [col([colgador()]), col([sec('abierto', 1, 760, { label: 'Espacio para peinadora' }), sec('abierto', 1, 'auto', { label: 'Espejo' })], 800), col([sec('cajones', 3, 600), sec('puertas', 1, 'auto', { shelves: 3 })], 500)], 'Clóset empotrado con peinadora', { builtIn: { left: true, right: false } }) },
+  { id: 'emp-corredizas', category: 'Clóset empotrado', name: 'Empotrado con puertas corredizas', description: 'Corredizas por fuera, cajonera interna y colgadores · maletero con puertas', make: () => emp(2400, [col([sec('puertas', 1, 'auto', { rails: 1, label: 'Colgador largo' })]), col([sec('puertas', 1, 620, { innerDrawers: 3, label: 'Cajonera interna' }), sec('puertas', 1, 'auto', { shelves: 3 })]), col([sec('puertas', 1, 'auto', { rails: 2, label: 'Colgador doble' })])], 'Clóset empotrado con corredizas', { sliding: 3, slidingMount: 'externa', slidingCenter: 'derecha' }) },
+  { id: 'emp-maletero-aparte', category: 'Clóset empotrado', name: 'Empotrado alto con maletero aparte', description: 'Para techos de más de 2,5 m: el maletero es una caja aparte encima', make: () => ({ ...emp(2400, [col([colgador()]), col([sec('cajones', 4, 760), sec('puertas', 2, 'auto', { shelves: 3 })], 700), col([colgador()])], 'Clóset empotrado con maletero aparte'), height: 2700, trunk: { height: 500, mode: 'aparte' } }) },
   { id: 'zapatero', category: 'Clóset', name: 'Zapatero', description: '6 entrepaños con puertas', make: () => base('closet', 600, 1800, 380, 60, [col([sec('puertas', 2, 'auto', { shelves: 5 })])], 'Zapatero') },
   { id: 'mesa-noche', category: 'Clóset', name: 'Mesa de noche', description: '2 cajones', make: () => base('libre', 500, 550, 400, 0, [col([sec('cajones', 2)])], 'Mesa de noche') },
   { id: 'botiquin', category: 'Baño', name: 'Botiquín', description: 'Aéreo poco profundo', make: () => base('alto', 600, 650, 160, 0, [col([sec('puertas', 2, 'auto', { shelves: 2 })])], 'Botiquín') },

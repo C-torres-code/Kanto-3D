@@ -1346,3 +1346,44 @@ test('centro de corte: aviso de piezas por debajo de la medida mínima', () => {
   const r = computeProject(p, { ...catalog, settings: { ...DEFAULT_SETTINGS, machine: 'centro', machines: { centro: { minLength: 250, minWidth: 120 } } } });
   assert.ok(r.warnings.some((w) => /medida mínima del centro de corte/.test(w.message)));
 });
+
+test('clóset empotrado: marcos a la pared, sin fondo, maletero corrido y aparte', () => {
+  const m = tpl('emp-3c');
+  const t = board.thickness;
+  const parts = buildModule(m, board, back, DEFAULT_SETTINGS).parts;
+  const marcos = parts.filter((p) => /Marco a la pared/.test(p.name));
+  assert.equal(marcos.length, 2, 'un marco a cada pared');
+  assert.ok(marcos.every((p) => p.size[2] === 100 && Math.abs(p.pos[2] + p.size[2] - m.depth) < 0.5), 'angosto, al frente');
+  assert.ok(marcos.every((p) => Math.abs(p.pos[1] + p.size[1] - (m.height - t)) < 0.5), 'suben hasta el techo del maletero');
+  assert.equal(parts.filter((p) => p.role === 'fondo').length, 0, 'sin fondo: la pared hace de fondo');
+  const pm = parts.find((p) => /Piso del maletero/.test(p.name))!;
+  assert.equal(Math.round(pm.pos[1] + t), m.height - 450, 'piso del maletero a 450 del techo');
+  assert.ok(pm.pos[0] >= t - 0.5 && pm.pos[0] + pm.size[0] <= m.width - t + 0.5, 'entre los laterales');
+  const md = parts.filter((p) => p.name === 'Puerta del maletero');
+  const below = parts.filter((p) => p.name === 'Puerta');
+  assert.ok(md.length >= 2);
+  assert.ok(md.every((d) => below.some((b) => Math.abs(b.pos[0] - d.pos[0]) < 0.5 && Math.abs(b.size[0] - d.size[0]) < 0.5)), 'alineadas con las de abajo');
+  assert.ok(Math.abs(Math.max(...md.map((d) => d.pos[1] + d.size[1])) - (m.height - DEFAULT_SETTINGS.doorGap / 2)) < 0.5);
+  assert.equal(parts.filter((p) => p.name === 'Divisor del maletero').length, 2);
+  assert.ok(parts.some((p) => /Listón de apoyo a la pared/.test(p.name)));
+  // si la columna de la pared tiene cajones, se deja el lateral
+  const r2 = buildModule({ ...tpl('emp-2c'), builtIn: { left: true, right: true } }, board, back, DEFAULT_SETTINGS);
+  assert.ok(r2.parts.some((p) => p.role === 'lateral' && !/Marco/.test(p.name)));
+  assert.ok(r2.warnings.some((w) => /se deja el lateral completo/.test(w.message)));
+  // aparte: caja independiente
+  const ap = tpl('emp-maletero-aparte');
+  const pa = buildModule(ap, board, back, DEFAULT_SETTINGS).parts;
+  assert.ok(pa.some((p) => p.name === 'Piso del maletero') && pa.some((p) => p.name === 'Techo del maletero'));
+  assert.ok(pa.filter((p) => /Marco a la pared \(lateral/.test(p.name)).every((p) => p.pos[1] + p.size[1] <= ap.height - ap.trunk!.height - t + 0.5), 'los marcos de abajo no suben');
+  // los planos de todos los empotrados se arman sin errores
+  for (const id of ['emp-2c', 'emp-3c', 'emp-zapatera', 'emp-doble', 'emp-peinadora', 'emp-corredizas', 'emp-maletero-aparte']) {
+    const r = buildModule(tpl(id), board, back, DEFAULT_SETTINGS);
+    assert.ok(!r.warnings.some((w) => w.level === 'error'), id);
+  }
+  // generador
+  const g = generateCloset({ length: 2600, height: 2400, depth: 600, doors: 'batientes', drawers: true, empotrado: true, handle: 'barra', boardId: board.id, backId: back.id });
+  assert.equal(g.modules.length, 1);
+  assert.equal(g.modules[0].trunk?.mode, 'corrido');
+  const g2 = generateCloset({ length: 2600, height: 2750, depth: 600, doors: 'corredizas', drawers: true, empotrado: true, handle: 'barra', boardId: board.id, backId: back.id });
+  assert.equal(g2.modules[0].trunk?.mode, 'aparte');
+});

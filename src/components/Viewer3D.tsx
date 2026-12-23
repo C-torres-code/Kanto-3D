@@ -226,7 +226,7 @@ function CameraRig({ target }: { target: THREE.Vector3 }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, camera]);
-  return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.12} minDistance={0.4} maxDistance={18} maxPolarAngle={Math.PI / 2 - 0.02} target={target} />;
+  return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.12} minDistance={0.4} maxDistance={18} minPolarAngle={0} maxPolarAngle={Math.PI} target={target} />;
 }
 
 type Mat = { map: THREE.Texture | null; color: string };

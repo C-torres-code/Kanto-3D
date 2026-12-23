@@ -80,7 +80,10 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
       if (grained && p.size[1] > Math.min(p.size[0], p.size[2]) + 0.5) {
         const lengthIsVertical = Math.abs(p.cut.length - p.size[1]) < 1;
         const wantVertical = (project.grainLook ?? 'vertical') === 'vertical';
-        if (lengthIsVertical !== wantVertical) {
+        // una pieza del cuerpo que al girarle la veta ya no cabe a lo ancho de la hoja (un zócalo largo) se deja con la veta a lo largo
+        const mat = p.material === 'front' ? front : board;
+        const across = Math.min(mat.sheetLength, mat.sheetWidth) - 2 * (settings.trim ?? 10);
+        if (lengthIsVertical !== wantVertical && !(p.material !== 'front' && L > across && L > A)) {
           [L, A] = [A, L];
           e = { l1: e.a1, l2: e.a2, a1: e.l1, a2: e.l2 };
           swapped = true;

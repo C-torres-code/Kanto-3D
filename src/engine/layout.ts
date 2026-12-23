@@ -359,6 +359,7 @@ export interface ClosetOptions {
   slidingMount?: 'externa' | 'interna';
   slidingCenter?: 'izquierda' | 'derecha';
   drawers: boolean;
+  empotrado?: boolean; // entre paredes: sin fondo, marcos a la pared y maletero corrido (o aparte si el techo es alto)
   handle: HandleStyle;
   boardId: string;
   frontBoardId?: string;
@@ -393,6 +394,7 @@ function slidingSections(type: ClosetBody, H: number): Section[] {
 }
 
 export function generateCloset(o: ClosetOptions): LayoutResult {
+  if (o.empotrado) return generateBuiltIn(o);
   const warnings: string[] = [];
   const ctx: Ctx = { o: { boardId: o.boardId, frontBoardId: o.frontBoardId, backId: o.backId, handle: o.handle }, A: o.length, roomDepth: 0, modules: [] };
   if (o.doors === 'corredizas') {
@@ -420,5 +422,32 @@ export function generateCloset(o: ClosetOptions): LayoutResult {
     place(ctx, 'A', i * w, { ...mod(ctx, 'closet', names[type], wi, H, o.depth, closetSections(type, o.doors === 'batientes', wi, H)), plinth: 80 });
   }
   if (o.height > 2560) warnings.push(`El techo mide ${o.height} mm: los laterales llegan a 2,48 m (lo que da la hoja). Para llegar al techo agrega un maletero aparte arriba.`);
+  return { modules: ctx.modules, room: { shape: 'lineal', walls: [{ id: 'A', length: o.length }], height: o.height }, warnings };
+}
+
+/** Clóset empotrado: un solo mueble de pared a pared, sin fondo, con marcos a la pared y maletero arriba.
+ *  Colgadores a los lados y cajones o zapatera en el centro (así los cajones se apoyan en divisores, no en la pared). */
+function generateBuiltIn(o: ClosetOptions): LayoutResult {
+  const warnings: string[] = [];
+  const ctx: Ctx = { o: { boardId: o.boardId, frontBoardId: o.frontBoardId, backId: o.backId, handle: o.handle }, A: o.length, roomDepth: 0, modules: [] };
+  const H = o.height;
+  // hasta 2,5 m el maletero va corrido (los laterales suben); más alto, el maletero es una caja aparte
+  const aparte = H > 2500;
+  const th = aparte ? Math.min(900, Math.max(450, H - 2250)) : 450;
+  const bodyH = H - th;
+  if (aparte && bodyH > 2530) warnings.push(`El cuerpo de abajo mide ${bodyH} mm: los laterales no salen de la hoja. Sube el maletero.`);
+  const n = Math.max(1, Math.ceil(o.length / 900));
+  const base: ClosetBody[] = n === 1 ? ['largo'] : n === 2 ? ['largo', o.drawers ? 'cajones' : 'zapatero'] : ['largo', o.drawers ? 'cajones' : 'zapatero', ...Array.from({ length: n - 3 }, (_, i): ClosetBody => (i % 2 === 0 ? 'zapatero' : 'largo')), 'doble'];
+  const sliding = o.doors === 'corredizas';
+  const strip = (secs: Section[]) => secs.filter((q) => q.label !== 'Maletero');
+  const columns = base.map((type) => col(strip(sliding ? slidingSections(type, bodyH + 420) : closetSections(type, o.doors === 'batientes', o.length / n, bodyH + 420))));
+  const names: Record<string, string> = { batientes: 'Clóset empotrado', corredizas: 'Clóset empotrado con corredizas', abierto: 'Vestier empotrado' };
+  const leaves = Math.max(2, Math.ceil(o.length / 1000));
+  place(ctx, 'A', 0, {
+    ...mod(ctx, 'closet', names[o.doors], o.length, H, o.depth, [], {}, undefined, columns), plinth: 80, back: 'sin',
+    builtIn: { left: true, right: true }, trunk: { height: th, mode: aparte ? 'aparte' : 'corrido', ...(o.doors === 'abierto' ? { open: true } : {}) },
+    ...(sliding ? { sliding: leaves, slidingMount: o.slidingMount ?? 'externa', ...(leaves % 2 === 1 ? { slidingCenter: o.slidingCenter ?? 'derecha' } : {}) } : {}),
+  });
+  warnings.push('Clóset empotrado: mide el hueco de pared a pared en 3 alturas y usa la medida menor; deja unos 5 mm de holgura a cada lado.');
   return { modules: ctx.modules, room: { shape: 'lineal', walls: [{ id: 'A', length: o.length }], height: o.height }, warnings };
 }

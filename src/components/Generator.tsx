@@ -23,7 +23,7 @@ export function Generator({ onApply, initialType = 'cocina' }: { onApply: (r: La
     boardId: rh, frontBoardId: boards.find((b) => b.id === 'tn-off-white')?.id, upperFrontBoardId: undefined,
   });
   const [countertop, setCountertop] = useState('cuarzo-blanco');
-  const [c, setC] = useState({ length: 2400, height: 2400, depth: 600, doors: 'batientes' as 'batientes' | 'abierto' | 'corredizas', slidingMount: 'externa' as 'externa' | 'interna', slidingCenter: 'derecha' as 'derecha' | 'izquierda', drawers: true, handle: 'barra' as HandleStyle, boardId: boards[0].id, frontBoardId: undefined as string | undefined });
+  const [c, setC] = useState({ length: 2400, height: 2400, depth: 600, doors: 'batientes' as 'batientes' | 'abierto' | 'corredizas', slidingMount: 'externa' as 'externa' | 'interna', slidingCenter: 'derecha' as 'derecha' | 'izquierda', drawers: true, empotrado: false, handle: 'barra' as HandleStyle, boardId: boards[0].id, frontBoardId: undefined as string | undefined });
 
   const [backId, setBackId] = useState(backs[0]?.id ?? '');
   const [support, setSupport] = useState<'patas' | 'losa'>('patas');
@@ -156,6 +156,7 @@ export function Generator({ onApply, initialType = 'cocina' }: { onApply: (r: La
                 )}
               </>)}
               <label className="check"><input type="checkbox" checked={c.drawers} onChange={(e) => setCc({ drawers: e.target.checked })} /> Con cajonera</label>
+              <label className="check" title="De pared a pared: sin fondo (la pared hace de fondo), marcos a la pared en vez de laterales y maletero arriba"><input type="checkbox" checked={c.empotrado} onChange={(e) => setCc({ empotrado: e.target.checked })} /> Empotrado (entre paredes, con maletero)</label>
               <label className="check"><input type="checkbox" checked={c.handle === 'sin'} onChange={(e) => setCc({ handle: e.target.checked ? 'sin' : 'barra' })} /> Sin tiradores</label>
             </div>
             <div className="grid2">

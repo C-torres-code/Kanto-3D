@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, findBoard, frontTopGap, hasFrontRail, railDoorDrop, sec, type CabinetModule, type Column, type EdgeType, type ColumnAppliance, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
+import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, BUILTIN_FRAME, findBoard, frontTopGap, hasFrontRail, railDoorDrop, sec, type CabinetModule, type Column, type EdgeType, type ColumnAppliance, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
 import { useCatalog, useStore } from '../store';
 import { NumField } from './fields';
 import { FrontView } from './FrontView';
@@ -122,6 +122,37 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
             <option value="curva">Curvo (óvalo o círculo)</option>
           </select>
         </label>
+      )}
+      {m.kind === 'closet' && !m.corner && (
+        <div className="stack" style={{ gap: 8 }}>
+          <span className="small muted">Clóset empotrado: pared a los lados (va un marco angosto para las bisagras en vez del lateral)</span>
+          <div className="row wrap" style={{ gap: 12 }}>
+            <label className="check"><input type="checkbox" checked={!!m.builtIn?.left} onChange={(e) => set({ builtIn: { ...m.builtIn, left: e.target.checked || undefined } })} /> Pared a la izquierda</label>
+            <label className="check"><input type="checkbox" checked={!!m.builtIn?.right} onChange={(e) => set({ builtIn: { ...m.builtIn, right: e.target.checked || undefined } })} /> Pared a la derecha</label>
+          </div>
+          {(m.builtIn?.left || m.builtIn?.right) && (
+            <NumField label="Fondo del marco" suffix={`mm · auto: ${BUILTIN_FRAME}`} value={m.builtIn?.frame ?? 'auto'} allowAuto min={40} max={300} onChange={(v) => set({ builtIn: { ...m.builtIn, frame: v === 'auto' ? undefined : (v as number) } })} />
+          )}
+          <label className="field" title="Corrido: los laterales suben hasta arriba y el techo del cuerpo es el piso del maletero. Aparte: el maletero es una caja independiente encima (para techos altos)">
+            <span>Maletero arriba</span>
+            <select className="input" value={m.trunk ? m.trunk.mode ?? 'corrido' : 'no'} onChange={(e) => {
+              const v = e.target.value;
+              set({ trunk: v === 'no' ? undefined : { height: m.trunk?.height ?? 450, ...m.trunk, mode: v as 'corrido' | 'aparte' } });
+            }}>
+              <option value="no">Sin maletero</option>
+              <option value="corrido">Corrido (los laterales suben)</option>
+              <option value="aparte">Aparte (caja independiente encima)</option>
+            </select>
+          </label>
+          {m.trunk && (
+            <div className="grid3">
+              <NumField label="Alto del maletero" suffix="mm" value={m.trunk.height} min={150} max={1000} onChange={(v) => set({ trunk: { ...m.trunk!, height: v as number } })} />
+              <NumField label="Puertas del maletero" suffix="auto: como las de abajo" value={m.trunk.doors ?? 'auto'} allowAuto min={1} max={12} onChange={(v) => set({ trunk: { ...m.trunk!, doors: v === 'auto' ? undefined : (v as number) } })} />
+              <label className="check"><input type="checkbox" checked={m.trunk.open !== true} onChange={(e) => set({ trunk: { ...m.trunk!, open: e.target.checked ? undefined : true } })} /> Con puertas</label>
+              <label className="check"><input type="checkbox" checked={m.trunk.dividers !== false} onChange={(e) => set({ trunk: { ...m.trunk!, dividers: e.target.checked ? undefined : false } })} /> Divisores en el maletero</label>
+            </div>
+          )}
+        </div>
       )}
       <div className="grid3">
         <NumField label="Altura de la base" value={m.plinth} min={0} max={200} onChange={(v) => { const p = Math.max(0, v as number); set({ plinth: p, height: m.height + (p - Math.max(0, m.plinth)) }); }} />

@@ -159,6 +159,8 @@ export interface CabinetModule {
   backGroove?: boolean; // fondo de 3 mm metido en ranura (en vez de clavado atrás)
   topRails?: boolean; // bajos: false = sin los travesaños de arriba
   cornerBackBoard?: { long?: boolean; short?: boolean };
+  builtIn?: { left?: boolean; right?: boolean; frame?: number }; // clóset empotrado: pared a ese lado; en vez del lateral va un marco angosto (frame mm de fondo) para las bisagras
+  trunk?: { height: number; mode?: 'corrido' | 'aparte'; doors?: number; dividers?: boolean; open?: boolean }; // maletero arriba: corrido (los laterales suben) o aparte (caja independiente)
   cornerFront?: 'recto' | 'diagonal' | 'curva'; // esquinero en L abierto: frente de piso, techo y entrepaños en L, en diagonal o curvo (óvalo o círculo)
   edgeBand?: { split?: boolean; all?: EdgeType; doors?: EdgeType; rest?: EdgeType }; // cubrecanto: todo igual, o uno para puertas y frentes de cajón y otro para el resto
   obstacles?: Obstacle[]; // (calculado) columnas de la pared que caen dentro del mueble // mueble en L que no va contra la pared: atrás va una lámina del mismo tablero (por dentro de laterales y pisos)

@@ -1,10 +1,10 @@
 // Catálogo de muebles: muebles sueltos (plantillas) y ambientes completos (diseños), por categorías.
 import { computeProject, DESIGNS, moduleFromTemplate, newProject, TEMPLATES, type Catalog, type CabinetModule, type Room } from '../engine';
 
-export type CatalogCategory = 'Cocinas' | 'Clósets' | 'Dormitorios' | 'Baños' | 'Sala y TV' | 'Oficina' | 'Lavandería';
-export const CATEGORIES: CatalogCategory[] = ['Cocinas', 'Clósets', 'Dormitorios', 'Baños', 'Sala y TV', 'Oficina', 'Lavandería'];
+export type CatalogCategory = 'Cocinas' | 'Clósets' | 'Clósets empotrados' | 'Dormitorios' | 'Baños' | 'Sala y TV' | 'Oficina' | 'Lavandería';
+export const CATEGORIES: CatalogCategory[] = ['Cocinas', 'Clósets', 'Clósets empotrados', 'Dormitorios', 'Baños', 'Sala y TV', 'Oficina', 'Lavandería'];
 
-const fromTemplateCat: Record<string, CatalogCategory> = { Cocina: 'Cocinas', 'Clóset': 'Clósets', Sala: 'Sala y TV', 'Baño': 'Baños', Oficina: 'Oficina', 'Lavandería': 'Lavandería' };
+const fromTemplateCat: Record<string, CatalogCategory> = { Cocina: 'Cocinas', 'Clóset': 'Clósets', 'Clóset empotrado': 'Clósets empotrados', Sala: 'Sala y TV', 'Baño': 'Baños', Oficina: 'Oficina', 'Lavandería': 'Lavandería' };
 const fromDesignCat: Record<string, CatalogCategory> = { Cocinas: 'Cocinas', 'Clósets': 'Clósets', Dormitorios: 'Dormitorios', 'Baños': 'Baños', Sala: 'Sala y TV', Oficina: 'Oficina', 'Lavandería': 'Lavandería' };
 
 export interface CatalogItem {

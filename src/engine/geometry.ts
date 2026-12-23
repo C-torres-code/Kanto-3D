@@ -137,6 +137,7 @@ export function railDoorDrop(m: CabinetModule, settings: Settings): number {
 export const SAME_BOARD_BACK = 'misma-melamina';
 
 export function buildModule(m: CabinetModule, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
+  if (hasTrunk(m)) return buildWithTrunk(m, board, back, settings);
   if (m.backId !== SAME_BOARD_BACK) return buildModuleRaw(m, board, back, settings, back.thickness);
   // fondo de melamina: se arma con el espesor de la hoja y sus piezas salen de las mismas hojas del mueble
   const sameBack: BackBoard = { ...back, id: board.id, name: `${board.name} ${board.thickness} mm`, color: board.color, thickness: board.thickness, sheetLength: board.sheetLength, sheetWidth: board.sheetWidth };
@@ -229,8 +230,24 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
 
   // Estructura: los laterales van entre el piso y el techo, del mismo alto que los divisores
   const gName = (n: string) => (groove ? `${n} (con ranura para el fondo)` : n);
-  add('lateral', gName('Lateral'), [t, Hi, Dc], [0, y0, bc], 'board', { length: Hi, width: Dc, edges: E(true) });
-  add('lateral', gName('Lateral'), [t, Hi, Dc], [W - t, y0, bc], 'board', { length: Hi, width: Dc, edges: E(true) });
+  // clóset empotrado: contra la pared va un marco angosto al frente (para las bisagras) en vez del lateral,
+  // salvo que esa columna tenga cajones o entrepaños, que se apoyan en el lateral
+  for (const side of ['left', 'right'] as const) {
+    const x = side === 'left' ? 0 : W - t;
+    const edgeCol = side === 'left' ? cols[0] : cols[nc - 1];
+    if (m.kind === 'closet' && m.builtIn?.[side]) {
+      const needs = edgeCol?.sections.some((q) => q.kind === 'cajones' || q.kind === 'estantes' || (q.shelves ?? 0) > 0 || (q.innerDrawers ?? 0) > 0);
+      if (!needs) {
+        const fd = Math.min(Dc, Math.max(40, m.builtIn.frame ?? BUILTIN_FRAME));
+        add('lateral', 'Marco a la pared (lateral angosto para las bisagras)', [t, Hi, fd], [x, y0, D - fd], 'board', { length: Hi, width: fd, edges: E(true) });
+        // listón contra la pared que sostiene el techo
+        add('travesano', 'Listón de apoyo a la pared (sostiene el techo)', [t, 60, Dc - fd - 5], [side === 'left' ? t : W - 2 * t, H - t - 60, bc], 'board', { length: Dc - fd - 5, width: 60, edges: E() });
+        continue;
+      }
+      warn('aviso', `Lado ${side === 'left' ? 'izquierdo' : 'derecho'} contra la pared: se deja el lateral completo porque esa columna tiene cajones o entrepaños que se apoyan en él.`);
+    }
+    add('lateral', gName('Lateral'), [t, Hi, Dc], [x, y0, bc], 'board', { length: Hi, width: Dc, edges: E(true) });
+  }
   horizontal('piso', gName('Piso'), yb, bc, Dc, E(true));
   if (m.kind === 'bajo') {
     const tw = Math.min(TRAVESANO, Dc / 2);
@@ -811,6 +828,7 @@ export interface ModuleLayout {
 }
 export function moduleLayout(m: CabinetModule, board: Board, settings: Settings): ModuleLayout | null {
   if (m.kind === 'electro' || m.corner) return null;
+  if (hasTrunk(m)) m = { ...m, height: m.height - m.trunk!.height, trunk: undefined };
   const t = board.thickness;
   const yb = Math.max(0, m.plinth);
   const Hi = m.height - yb - t - (m.kind === 'bajo' && m.topRails === false ? 0 : t);
@@ -1002,4 +1020,117 @@ function applyObstacles(m: CabinetModule, parts: Part[], t: number, bt: number, 
     if (!leftEnd) parts.push({ id: nextId(), moduleId: m.id, role: 'relleno', name: 'Tapa del costado de la columna', size: [t, ty1 - ty0, d - bt], pos: [ox - t, ty0, bt], material: 'board', cut: { length: Math.round(ty1 - ty0), width: Math.round(d - bt), edges: E() } });
     if (!rightEnd) parts.push({ id: nextId(), moduleId: m.id, role: 'relleno', name: 'Tapa del costado de la columna', size: [t, ty1 - ty0, d - bt], pos: [ox2, ty0, bt], material: 'board', cut: { length: Math.round(ty1 - ty0), width: Math.round(d - bt), edges: E() } });
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clósets empotrados: maletero arriba
+
+export const BUILTIN_FRAME = 100; // fondo del marco a la pared (mm)
+
+export function hasTrunk(m: CabinetModule): boolean {
+  return m.kind === 'closet' && !m.corner && !!m.trunk && m.trunk.height >= 150 && m.trunk.height < m.height - Math.max(0, m.plinth) - 300;
+}
+
+/** Clóset con maletero arriba. Corrido: el cuerpo de abajo se arma más bajo, sus laterales suben hasta arriba
+ *  y su techo queda como piso del maletero. Aparte: el maletero es una caja con su propio piso, laterales y techo. */
+function buildWithTrunk(m: CabinetModule, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
+  const tr = m.trunk!;
+  const mh = tr.height;
+  const H = m.height, W = m.width, D = m.depth, t = board.thickness, g = settings.doorGap;
+  const aparte = tr.mode === 'aparte';
+  const lower = buildModule({ ...m, height: H - mh, trunk: undefined }, board, back, settings);
+  const parts = lower.parts;
+  const hw = lower.hardware;
+  const warnings = lower.warnings;
+  const warn = (level: Warning['level'], message: string) => warnings.push({ level, moduleName: m.name, message });
+  let n = parts.length + 1000;
+  const add = (role: PartRole, name: string, size: [number, number, number], pos: [number, number, number], material: Part['material'], cut: Part['cut'], group?: Part['group']): Part => {
+    const part: Part = { id: `${m.id}-${n++}`, moduleId: m.id, role, name, size, pos, material, cut, group };
+    parts.push(part);
+    return part;
+  };
+  const yTop = H - mh; // donde termina el cuerpo de abajo
+  const lat = parts.filter((p) => p.role === 'lateral');
+  const hasBack = m.back !== 'sin';
+  const bc = hasBack && !(m.backGroove) ? (m.backId === SAME_BOARD_BACK ? t : back.thickness) : 0;
+  const Dc = D - bc;
+  const maxLen = Math.max(board.sheetLength, board.sheetWidth) - 2 * settings.trim;
+  // divisores del cuerpo: el maletero lleva divisores en los mismos sitios para que su piso y techo no se comben
+  const divX = [...new Set(parts.filter((p) => p.role === 'divisor').map((p) => Math.round(p.pos[0])))].sort((a, b) => a - b);
+  const sideL = lat.find((p) => p.pos[0] < W / 2), sideR = lat.find((p) => p.pos[0] >= W / 2);
+  const isFrame = (p?: Part) => !!p && /Marco a la pared/.test(p.name);
+
+  const split = (x0: number, x1: number): [number, number][] => {
+    if (x1 - x0 <= maxLen) return [[x0, x1]];
+    const joints = divX.map((x) => x + t / 2).filter((x) => x > x0 && x < x1);
+    return splitSpan(x0, x1, joints, maxLen);
+  };
+  if (aparte) {
+    // caja independiente encima: piso, laterales, techo (y su marco si va contra la pared)
+    for (const [a, b] of split(0, W)) add('piso', 'Piso del maletero', [b - a, t, Dc], [a, yTop, bc], 'board', { length: b - a, width: Dc, edges: { l1: true, l2: false, a1: a <= 0.5, a2: b >= W - 0.5 } });
+    for (const [a, b] of split(0, W)) add('techo', 'Techo del maletero', [b - a, t, Dc], [a, H - t, bc], 'board', { length: b - a, width: Dc, edges: { l1: true, l2: false, a1: a <= 0.5, a2: b >= W - 0.5 } });
+    const ih = mh - 2 * t;
+    for (const [side, p] of [['left', sideL], ['right', sideR]] as const) {
+      const x = side === 'left' ? 0 : W - t;
+      if (isFrame(p)) {
+        add('lateral', 'Marco a la pared del maletero', [t, ih, p!.size[2]], [x, yTop + t, D - p!.size[2]], 'board', { length: ih, width: p!.size[2], edges: E(true) });
+        add('travesano', 'Listón de apoyo a la pared (techo del maletero)', [t, 60, Dc - p!.size[2] - 5], [side === 'left' ? t : W - 2 * t, H - t - 60, bc], 'board', { length: Dc - p!.size[2] - 5, width: 60, edges: E() });
+      } else add('lateral', 'Lateral del maletero', [t, ih, Dc], [x, yTop + t, bc], 'board', { length: ih, width: Dc, edges: E(true) });
+    }
+    if (tr.dividers !== false) for (const x of divX) add('divisor', 'Divisor del maletero', [t, ih, Dc], [x, yTop + t, bc], 'board', { length: ih, width: Dc, edges: E(true) });
+  } else {
+    // corrido: los laterales (o marcos) suben hasta el techo del maletero
+    for (const p of lat) {
+      if (p.pos[1] + p.size[1] < yTop - t - 1) continue;
+      p.size = [p.size[0], p.size[1] + mh, p.size[2]];
+      if (p.cut) p.cut = { ...p.cut, length: p.cut.length + mh };
+      p.name = `${p.name} (sube hasta el maletero)`;
+    }
+    // el techo del cuerpo queda como piso del maletero, entre los laterales
+    for (const p of parts.filter((q) => q.role === 'techo')) {
+      const x0 = Math.max(p.pos[0], t), x1 = Math.min(p.pos[0] + p.size[0], W - t);
+      p.pos = [x0, p.pos[1], p.pos[2]];
+      p.size = [x1 - x0, p.size[1], p.size[2]];
+      p.name = 'Piso del maletero (divide el cuerpo y el maletero)';
+      if (p.cut) p.cut = { ...p.cut, length: x1 - x0, edges: { ...p.cut.edges, a1: false, a2: false } };
+    }
+    // listones de apoyo que quedaron bajo el piso del maletero siguen sirviendo; se agrega el del techo nuevo
+    for (const [side, p] of [['left', sideL], ['right', sideR]] as const) {
+      if (!isFrame(p)) continue;
+      add('travesano', 'Listón de apoyo a la pared (sostiene el techo)', [t, 60, Dc - p!.size[2] - 5], [side === 'left' ? t : W - 2 * t, H - t - 60, bc], 'board', { length: Dc - p!.size[2] - 5, width: 60, edges: E() });
+    }
+    for (const [a, b] of split(0, W)) add('techo', 'Techo', [b - a, t, Dc], [a, H - t, bc], 'board', { length: b - a, width: Dc, edges: { l1: true, l2: false, a1: a <= 0.5, a2: b >= W - 0.5 } });
+    const ih = mh - t;
+    if (tr.dividers !== false) for (const x of divX) add('divisor', 'Divisor del maletero', [t, ih, Dc], [x, yTop, bc], 'board', { length: ih, width: Dc, edges: E(true) });
+    const latMax = Math.max(0, ...lat.map((p) => p.size[1]));
+    if (latMax > maxLen) warn('error', `Los laterales miden ${Math.round(latMax)} mm y no salen de la hoja: usa el maletero aparte.`);
+  }
+  // fondo del maletero
+  if (hasBack) {
+    const same = m.backId === SAME_BOARD_BACK;
+    const bth = same ? t : back.thickness;
+    add('fondo', same ? 'Fondo en melamina del maletero' : 'Fondo del maletero', [W, mh, bth], [0, yTop, 0], same ? 'board' : 'back', { length: W, width: mh, edges: E() });
+  }
+  // puertas del maletero: alineadas con las de abajo (si las hay)
+  const handles = m.handle !== 'sin';
+  const fy0 = yTop + g / 2, fy1 = H - g / 2;
+  const below = parts.filter((p) => p.role === 'puerta' && p.pos[1] + p.size[1] >= yTop - 2 * t - g && p.pos[1] < yTop).map((p) => [p.pos[0], p.pos[0] + p.size[0], p.group?.hinge] as const);
+  let spans: { x0: number; x1: number; hinge: 'left' | 'right' }[];
+  const nd = tr.doors && tr.doors > 0 ? Math.round(tr.doors) : 0;
+  if (below.length && !nd) spans = below.map(([a, b, h]) => ({ x0: a, x1: b, hinge: h === 'right' ? 'right' : 'left' }));
+  else {
+    const c = nd || Math.max(1, Math.round(W / 450));
+    const dw = (W - g - (c - 1) * g) / c;
+    spans = Array.from({ length: c }, (_, k) => ({ x0: g / 2 + k * (dw + g), x1: g / 2 + k * (dw + g) + dw, hinge: (k % 2 === 0 ? 'left' : 'right') as 'left' | 'right' }));
+  }
+  const dh = fy1 - fy0;
+  if (tr.open) spans = []; // maletero abierto (vestier)
+  spans.forEach((sp, k) => {
+    const dw = sp.x1 - sp.x0;
+    const gid = `${m.id}-trunk-door-${k}`;
+    add('puerta', 'Puerta del maletero', [dw, dh, t], [sp.x0, fy0, D], 'front', { length: dh, width: dw, edges: ALL }, { id: gid, type: 'door', hinge: sp.hinge, pivot: [sp.hinge === 'left' ? sp.x0 : sp.x1, fy0, D + t] });
+    hw.hinges += hingesForDoor(dh);
+    if (handles) hw.handles += 1;
+  });
+  return { parts, hardware: hw, warnings };
 }
