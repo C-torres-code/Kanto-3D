@@ -73,8 +73,8 @@ export function hasFrontRail(m: CabinetModule): boolean {
 }
 
 /** Alto del travesaño delantero (si lo lleva): el que se escoja, o la luz de los frentes (mínimo 40 mm) */
-export function frontRailHeight(m: CabinetModule, topGap: number): number {
-  return typeof m.frontRailHeight === 'number' && m.frontRailHeight > 0 ? m.frontRailHeight : Math.max(40, topGap);
+export function frontRailHeight(m: CabinetModule, settings: Settings): number {
+  return typeof m.frontRailHeight === 'number' && m.frontRailHeight > 0 ? m.frontRailHeight : Math.max(40, settings.counterTopGap ?? 50);
 }
 
 /** Cajas que forman una pieza en 3D: una sola, o dos si lleva destaje (la parte de abajo entera y la de arriba sin el destaje) */
@@ -119,10 +119,18 @@ function addCutout(p: Part, c: Box3, why: string) {
 
 /** Luz entre el borde superior del mueble y los frentes.
  *  Con travesaño delantero los frentes bajan (50 mm por defecto); sin él llegan hasta el borde. */
-export function frontTopGap(m: CabinetModule, settings: Settings): number {
+/** Luz entre el borde de arriba del mueble y los frentes. Con travesaño delantero: la puerta empieza una medida fija
+ *  (50 mm por defecto) más abajo del borde de arriba del travesaño, sea cual sea su alto (sin pasar de su borde de abajo) */
+export function frontTopGap(m: CabinetModule, settings: Settings, t = 18): number {
   if (typeof m.topGap === 'number') return Math.max(0, m.topGap);
   if (!hasFrontRail(m)) return 0;
-  return typeof m.frontRailHeight === 'number' && m.frontRailHeight > 0 ? m.frontRailHeight : (settings.counterTopGap ?? 50);
+  const drop = Math.min(railDoorDrop(m, settings), frontRailHeight(m, settings));
+  const railTop = m.kind === 'bajo' && m.topRails === false && !m.corner ? 0 : t; // el travesaño va debajo del techo o de los travesaños de arriba
+  return railTop + drop;
+}
+
+export function railDoorDrop(m: CabinetModule, settings: Settings): number {
+  return typeof m.railDoorDrop === 'number' && m.railDoorDrop >= 0 ? m.railDoorDrop : settings.counterTopGap ?? 50;
 }
 
 /** Fondo hecho de la misma melamina del mueble (mismo calibre, p. ej. 18 mm) */
@@ -172,7 +180,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   const topT = m.kind === 'bajo' && m.topRails === false ? 0 : t;
   const Hi = Hc - t - topT;
   const y0 = yb + t;
-  const topGap = frontTopGap(m, settings);
+  const topGap = frontTopGap(m, settings, t);
   const sliding = Math.max(0, Math.round(m.sliding ?? 0));
   const rails = m.backRails ?? 'ninguno';
   const hasRails = rails !== 'ninguno';
@@ -235,7 +243,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   }
   // Travesaño delantero arriba: tapa la luz que queda sobre puertas y cajones
   const fullRail = hasFrontRail(m) && topGap > 0 && !!m.frontRailFull;
-  const railH = hasFrontRail(m) && topGap > 0 ? frontRailHeight(m, topGap) : 0;
+  const railH = hasFrontRail(m) && topGap > 0 ? frontRailHeight(m, settings) : 0;
   if (hasFrontRail(m) && topGap > 0) {
     const rh = railH;
     // completo: una sola pieza de lateral a lateral (solo se parte si no cabe en la hoja);
@@ -362,7 +370,7 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
       const left = x0 - (i === 0 ? t : t / 2);
       const right = x0 + cw + (i === nc - 1 ? t : t / 2);
       const bottom = y - (j === 0 ? t : t / 2);
-      const top = j === ns - 1 ? y + sh + t - topGap : y + sh + t / 2;
+      const top = j === ns - 1 ? y + sh + topT - topGap : y + sh + t / 2;
       const fx0 = left + g / 2;
       const fx1 = right - g / 2;
       const fy0 = bottom + g / 2;
@@ -606,7 +614,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
   const Hc = H - p;
   const Hi = Hc - 2 * t;
   const y0 = yb + t;
-  const topGap = frontTopGap(m, settings);
+  const topGap = frontTopGap(m, settings, t);
   const handles = m.handle !== 'sin';
   const X = W - D; // donde empieza el tramo que dobla
   if (X < 200 || Hi <= 0) {
@@ -643,7 +651,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     const ends2 = ends ? (fz - z0) + (x1 - fx) : 0; // las dos puntas, cuando se ven
     if (front === 'recto') {
       const pc = add(role, `${name} en L (una pieza: corta ${Math.round(x1 - x0)} × ${Math.round(z1 - z0)} y quita el sobrante de ${Math.round(a)} × ${Math.round(b)})`, [x1 - x0, t, z1 - z0], [x0, y, z0], 'board',
-        { length: x1 - x0, width: z1 - z0, edges: E(), edgeMm: a + b + ends2 });
+        { length: x1 - x0, width: z1 - z0, edges: E(), edgeMm: a + b + ends2, trim: ends ? [1, 1] : [0, 0] });
       pc.cutouts = [{ pos: [x0 - 1, y - 1, fz], size: [a + 1, t + 2, b + 1] }];
       return pc;
     }
@@ -660,12 +668,12 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
       fl = (Math.PI / 4) * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))); // cuarto del perímetro (Ramanujan)
     }
     const pc = add(role, `${name} en L (una pieza ${front === 'diagonal' ? 'con frente en diagonal' : 'con frente curvo'}: corta ${Math.round(x1 - x0)} × ${Math.round(z1 - z0)})`, [x1 - x0, t, z1 - z0], [x0, y, z0], 'board',
-      { length: x1 - x0, width: z1 - z0, edges: E(), edgeMm: fl + ends2 });
+      { length: x1 - x0, width: z1 - z0, edges: E(), edgeMm: fl + ends2, trim: ends ? [1, 1] : [0, 0] });
     pc.outline = [[x0, z0], [x1, z0], [x1, z1], ...[...pts].reverse(), [x0, fz]].filter((q, i, arr) => i === 0 || Math.hypot(q[0] - arr[i - 1][0], q[1] - arr[i - 1][1]) > 0.1) as [number, number][];
     return pc;
   };
   for (const [role, name, y] of [['piso', 'Piso', yb], ['techo', 'Techo', H - t]] as const) lPiece(role, name, 0, W - cB, cA, L, X, D, y, true);
-  const railH = hasFrontRail(m) && topGap > 0 ? frontRailHeight(m, topGap) : 0;
+  const railH = hasFrontRail(m) && topGap > 0 ? frontRailHeight(m, settings) : 0;
   // Travesaños delanteros arriba (con mesón): el del tramo corto va completo, desde la esquina hasta la punta;
   // el del tramo largo llega hasta él
   if (hasFrontRail(m) && topGap > 0) {

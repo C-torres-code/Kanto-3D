@@ -77,7 +77,10 @@ export interface Settings {
   validityDays: number;
   deliveryDays: number;
   currency: string;
-  counterTopGap?: number; // luz bajo el mesón para puertas y cajones (mm)
+  counterTopGap?: number; // con travesaño delantero: la puerta empieza esta medida más abajo del borde de arriba del travesaño (mm)
+  edgeDeduct?: boolean; // descontar el grosor del cubrecanto de las medidas de corte (por defecto sí)
+  edgeThickFlexible?: number; // grosor del cubrecanto flexible (mm, 1 por defecto)
+  edgeThickRigid?: number; // grosor del cubrecanto rígido (mm, 3 por defecto)
   /** cómo se arma el piso de los cajones: 'dentro' = del mismo material, por dentro de laterales y frente/trasera; 'ranura' = lámina de 3 mm en ranura a 15 mm del borde */
   drawerBottom?: 'dentro' | 'ranura';
   drawerRibWidth?: number; // ancho del refuerzo central del piso de cajón en ranura (mm, 40 por defecto)
@@ -151,6 +154,7 @@ export interface CabinetModule {
   topGap?: number; // luz entre el borde superior y los frentes (mm); vacío = automático
   frontRail?: boolean; // travesaño delantero arriba (los frentes bajan); vacío = sí en muebles con mesón
   frontRailFull?: boolean; // travesaño delantero completo, de lateral a lateral (los divisores llevan destaje)
+  railDoorDrop?: number; // con travesaño delantero: la puerta empieza esta medida más abajo del borde de arriba del travesaño (vacío = la de Configuraciones)
   frontRailHeight?: number; // alto del travesaño delantero (mm); vacío = la luz de los frentes (mín. 40)
   wall?: string; // pared a la que pertenece (A, B, C, isla)
   /** Esquinero en L (una sola pieza): el mueble sigue por la otra pared.
@@ -297,7 +301,7 @@ export interface Part {
   size: [number, number, number]; // x, y, z
   pos: [number, number, number]; // esquina mínima (x, y, z) en coordenadas del módulo
   material: 'board' | 'front' | 'back' | 'metal';
-  cut: { length: number; width: number; edges: Edges; edgeMm?: number } | null; // null = no se corta (no pasa). edgeMm: mm de canto de una pieza que no es rectangular
+  cut: { length: number; width: number; edges: Edges; edgeMm?: number; trim?: [number, number] } | null; // trim: lados con canto en las puntas del largo y del ancho (piezas con forma) // null = no se corta (no pasa). edgeMm: mm de canto de una pieza que no es rectangular
   outline?: [number, number][]; // pieza horizontal con forma (x, z del mueble): L en diagonal o curva
   group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string; track?: number; after?: string[] };
   leg?: boolean; // pieza del tramo que dobla (esquinero en L)
@@ -315,6 +319,7 @@ export interface CutPiece {
   width: number;
   edges: Edges;
   edgeMm?: number; // mm de canto por pieza, cuando no es rectangular
+  edgeLen?: number; // mm de canto por pieza con la medida terminada (para sumar los metros)
   edgeType?: EdgeType;
   materialId: string;
   materialKind: 'board' | 'back';

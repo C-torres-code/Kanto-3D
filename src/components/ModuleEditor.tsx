@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, findBoard, hasFrontRail, sec, type CabinetModule, type Column, type EdgeType, type ColumnAppliance, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
+import { SAME_BOARD_BACK, buildModule, innerDrawerSpacer, col, findBack, findBoard, frontTopGap, hasFrontRail, railDoorDrop, sec, type CabinetModule, type Column, type EdgeType, type ColumnAppliance, type ModuleExtras, type ModuleKind, type Section, type SectionKind } from '../engine';
 import { useCatalog, useStore } from '../store';
 import { NumField } from './fields';
 import { FrontView } from './FrontView';
@@ -194,7 +194,7 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
                   <option value="ninguno">Ninguno</option><option value="arriba">Arriba</option><option value="abajo">Abajo</option><option value="ambos">Arriba y abajo</option>
                 </select>
               </label>
-              <NumField label="Luz arriba de los frentes" suffix={hasFrontRail(m) ? `auto: ${catalog.settings.counterTopGap ?? 50} con travesaño` : 'auto: 0'} value={m.topGap ?? 'auto'} allowAuto min={0} max={200} onChange={(v) => set({ topGap: v === 'auto' ? undefined : (v as number) })} />
+              <NumField label="Luz arriba de los frentes" suffix={hasFrontRail(m) ? `auto: ${frontTopGap({ ...m, topGap: undefined }, catalog.settings, board.thickness)} con travesaño` : 'auto: 0'} value={m.topGap ?? 'auto'} allowAuto min={0} max={200} onChange={(v) => set({ topGap: v === 'auto' ? undefined : (v as number) })} />
               <NumField label="Puertas corredizas" suffix="hojas, 0 = no" value={m.sliding ?? 0} min={0} max={6} onChange={(v) => set({ sliding: (v as number) || undefined })} />
               <NumField label="Relleno izquierdo" suffix="mm" value={ex.fillerLeft ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerLeft: (v as number) || undefined })} />
               <NumField label="Relleno derecho" suffix="mm" value={ex.fillerRight ?? 0} min={0} max={200} onChange={(v) => setEx({ fillerRight: (v as number) || undefined })} />
@@ -215,7 +215,7 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
               <>
                 <label className="check">
                   <input type="checkbox" checked={hasFrontRail(m) && !m.frontRailFull} onChange={(e) => set({ frontRail: e.target.checked, frontRailFull: undefined })} />
-                  Travesaño delantero arriba (puertas y cajones empiezan {m.frontRailHeight ?? catalog.settings.counterTopGap ?? 50} mm más abajo)
+                  Travesaño delantero arriba (puertas y cajones empiezan {railDoorDrop(m, catalog.settings)} mm más abajo del borde de arriba del travesaño)
                 </label>
                 {!m.corner && m.columns.length > 1 && (
                   <label className="check">
@@ -227,6 +227,8 @@ export function ModuleEditor({ projectId, module: m }: { projectId: string; modu
                   <div className="grid3">
                     <NumField label="Alto del travesaño" suffix={`auto: ${catalog.settings.counterTopGap ?? 50}`} value={m.frontRailHeight ?? 'auto'} allowAuto min={40} max={200}
                       onChange={(v) => set({ frontRailHeight: v === 'auto' ? undefined : (v as number) })} />
+                    <NumField label="La puerta empieza" suffix={`mm bajo el borde de arriba del travesaño · auto: ${catalog.settings.counterTopGap ?? 50}`} value={m.railDoorDrop ?? 'auto'} allowAuto min={0} max={200}
+                      onChange={(v) => set({ railDoorDrop: v === 'auto' ? undefined : (v as number) })} />
                   </div>
                 )}
               </>

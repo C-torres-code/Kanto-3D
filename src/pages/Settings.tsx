@@ -155,12 +155,18 @@ export function SettingsPage() {
           <NumField label="Grosor del disco" suffix="mm" value={settings.kerf} max={10} onChange={(v) => s.setSettings({ ...settings, kerf: v as number })} />
           <NumField label="Refilado por borde" suffix="mm" value={settings.trim} max={50} onChange={(v) => s.setSettings({ ...settings, trim: v as number })} />
           <NumField label="Luz entre puertas" suffix="mm" value={settings.doorGap} min={1} max={10} onChange={(v) => s.setSettings({ ...settings, doorGap: v as number })} />
-          <NumField label="Luz de frentes bajo mesón" suffix="mm" value={settings.counterTopGap ?? 50} min={0} max={150} onChange={(v) => s.setSettings({ ...settings, counterTopGap: v as number })} />
+          <NumField label="Puerta bajo el travesaño delantero" suffix="mm desde su borde de arriba" value={settings.counterTopGap ?? 50} min={0} max={150} onChange={(v) => s.setSettings({ ...settings, counterTopGap: v as number })} />
           <NumField label="Cubrecanto extra" suffix="%" value={settings.edgeExtraPercent} max={50} onChange={(v) => s.setSettings({ ...settings, edgeExtraPercent: v as number })} />
+          <NumField label="Grosor del cubrecanto flexible" suffix="mm" value={settings.edgeThickFlexible ?? 1} min={0} max={5} onChange={(v) => s.setSettings({ ...settings, edgeThickFlexible: v as number })} />
+          <NumField label="Grosor del cubrecanto rígido" suffix="mm" value={settings.edgeThickRigid ?? 3} min={0} max={5} onChange={(v) => s.setSettings({ ...settings, edgeThickRigid: v as number })} />
           <NumField label="Anticipo" suffix="%" value={settings.depositPercent} max={100} onChange={(v) => s.setSettings({ ...settings, depositPercent: v as number })} />
           <NumField label="Validez del presupuesto" suffix="días" value={settings.validityDays} max={90} onChange={(v) => s.setSettings({ ...settings, validityDays: v as number })} />
           <NumField label="Tiempo de entrega" suffix="días" value={settings.deliveryDays} max={180} onChange={(v) => s.setSettings({ ...settings, deliveryDays: v as number })} />
         </div>
+        <label className="check" title="La medida de corte de cada pieza es la medida terminada menos el grosor del cubrecanto en cada lado que lo lleva">
+          <input type="checkbox" checked={settings.edgeDeduct !== false} onChange={(e) => s.setSettings({ ...settings, edgeDeduct: e.target.checked ? undefined : false })} />
+          Descontar el grosor del cubrecanto de las medidas de corte
+        </label>
         <label className="field"><span>Piso de los cajones</span>
           <select className="input" value={settings.drawerBottom ?? 'dentro'} onChange={(e) => s.setSettings({ ...settings, drawerBottom: e.target.value as 'dentro' | 'ranura' })}>
             <option value="dentro">Del mismo tablero, por dentro de laterales y frente/trasera</option>

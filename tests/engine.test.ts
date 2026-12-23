@@ -413,7 +413,7 @@ test('frentes bajo mesón empiezan 50 mm más abajo', () => {
   const m = tpl('bajo-lavaplatos');
   const { parts } = buildModule(m, board, back, DEFAULT_SETTINGS);
   const top = Math.max(...parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
-  assert.ok(Math.abs(top - (m.height - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, `tope ${top}`);
+  assert.ok(Math.abs(top - (m.height - board.thickness - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, `tope ${top}`); // 50 mm bajo el borde de arriba del travesaño
   const sinMeson = tpl('bajo-2p');
   const top2 = Math.max(...buildModule(sinMeson, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
   assert.ok(Math.abs(top2 - (sinMeson.height - DEFAULT_SETTINGS.doorGap / 2)) < 0.01);
@@ -546,7 +546,7 @@ test('travesaño delantero arriba: con él los frentes bajan 50 mm; sin él lleg
   assert.equal(rail[0].cut!.width, 50);
   assert.ok(rail[0].pos[2] + rail[0].size[2] <= con.depth + 0.01, 'queda detrás de las puertas');
   const topA = Math.max(...a.parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
-  assert.ok(Math.abs(topA - (con.height - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01);
+  assert.ok(Math.abs(topA - (con.height - board.thickness - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01);
 
   const sin = { ...con, frontRail: false };
   const b = buildModule(sin, board, back, DEFAULT_SETTINGS);
@@ -557,7 +557,7 @@ test('travesaño delantero arriba: con él los frentes bajan 50 mm; sin él lleg
   const caj = { ...tpl('bajo-cajonera'), frontRail: true };
   const c = buildModule(caj, board, back, DEFAULT_SETTINGS);
   const topC = Math.max(...c.parts.filter((p) => p.role === 'frente_cajon').map((p) => p.pos[1] + p.size[1]));
-  assert.ok(Math.abs(topC - (caj.height - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, 'cajones también bajan');
+  assert.ok(Math.abs(topC - (caj.height - board.thickness - 50 - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, 'cajones también bajan');
 });
 
 test('corredizas con rieles por dentro: hojas entre laterales y el interior se corre atrás', () => {
@@ -1215,4 +1215,40 @@ test('cubrecanto: flexible, rígido o separado (puertas y resto)', () => {
   assert.ok(sp.edgeByType.flexible > 0 && sp.edgeByType.rigido > 0);
   assert.ok(sp.cutPieces.filter((c) => c.edgeType === 'rigido').every((c) => /Puerta/.test(c.name)));
   assert.ok(Math.abs(sp.edgeByType.flexible + sp.edgeByType.rigido - base.edgeMeters) <= 0.2);
+});
+
+test('travesaño delantero: la puerta empieza 50 mm bajo su borde de arriba, sea cual sea su alto (configurable)', () => {
+  const t = board.thickness;
+  const doorTop = (m: CabinetModule, st = DEFAULT_SETTINGS) => Math.max(...buildModule(m, board, back, st).parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1])) + st.doorGap / 2;
+  const railOf = (m: CabinetModule) => buildModule(m, board, back, DEFAULT_SETTINGS).parts.find((p) => p.role === 'travesano_frontal')!;
+  const m = { ...tpl('bajo-lavaplatos'), frontRailHeight: 80 };
+  const rail = railOf(m);
+  const railTop = rail.pos[1] + rail.size[1];
+  assert.equal(Math.round(railTop - doorTop(m)), 50, 'la puerta empieza 50 mm bajo el borde de arriba');
+  assert.equal(Math.round(doorTop(m) - rail.pos[1]), 30, 'tapa 30 mm del travesaño de 80');
+  assert.equal(Math.round(m.height - doorTop(m)), t + 50);
+  assert.equal(Math.round(railTop - doorTop({ ...m, railDoorDrop: 35 })), 35, 'por mueble');
+  assert.equal(Math.round(railTop - doorTop(m, { ...DEFAULT_SETTINGS, counterTopGap: 60 })), 60, 'en Configuraciones');
+  // sin travesaños de arriba el travesaño llega al borde del mueble
+  const sinTop = { ...m, topRails: false };
+  assert.equal(Math.round(sinTop.height - doorTop(sinTop)), 50);
+});
+
+test('medidas de corte: se descuenta el grosor del cubrecanto (flexible 1 mm, rígido 3 mm)', () => {
+  const m = { ...tpl('bajo-2p'), position: { x: 0, y: 0, z: 0, rotY: 0 } };
+  const run = (edgeBand?: CabinetModule['edgeBand'], st = DEFAULT_SETTINGS) => computeProject({ ...newProject('x'), modules: [{ ...m, edgeBand }] }, { ...catalog, settings: st });
+  const door = (r: ReturnType<typeof run>) => r.cutPieces.find((c) => /Puerta/.test(c.name))!;
+  const parts = buildModule(m, board, back, DEFAULT_SETTINGS).parts.find((p) => p.role === 'puerta')!;
+  const fin = [parts.cut!.length, parts.cut!.width].sort((a, b) => b - a);
+  const sz = (c: { length: number; width: number }) => [c.length, c.width].sort((a, b) => b - a);
+  assert.deepEqual(sz(door(run())), fin.map((v) => Math.round(v) - 2), 'flexible: 1 mm por lado (4 lados)');
+  assert.deepEqual(sz(door(run({ all: 'rigido' }))), fin.map((v) => Math.round(v) - 6), 'rígido: 3 mm por lado');
+  assert.deepEqual(sz(door(run(undefined, { ...DEFAULT_SETTINGS, edgeDeduct: false }))), fin.map((v) => Math.round(v)), 'se puede apagar');
+  assert.equal(run().edgeMeters, run(undefined, { ...DEFAULT_SETTINGS, edgeDeduct: false }).edgeMeters, 'los metros de canto no cambian');
+});
+
+test('bajo sin travesaños de arriba y sin travesaño delantero: las puertas llegan al borde, no se pasan', () => {
+  const m = { ...tpl('bajo-2p'), topRails: false };
+  const top = Math.max(...buildModule(m, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
+  assert.ok(Math.abs(top - (m.height - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, `tope ${top}`);
 });

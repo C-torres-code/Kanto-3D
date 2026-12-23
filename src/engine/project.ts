@@ -72,6 +72,7 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
       let L = r(p.cut.length);
       let A = r(p.cut.width);
       let e = p.cut.edges;
+      let swapped = false;
       const isFront = p.material === 'front';
       // veta vertical u horizontal: el "largo" de la pieza es el sentido de la veta.
       // En piezas paradas (puertas, laterales, frentes) se gira según cómo quiere el cliente ver la veta.
@@ -82,14 +83,24 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
         if (lengthIsVertical !== wantVertical) {
           [L, A] = [A, L];
           e = { l1: e.a1, l2: e.a2, a1: e.l1, a2: e.l2 };
+          swapped = true;
         }
       }
       const edgeType = edgeTypeFor(m, p.role);
+      const edgeLen = p.cut.edgeMm ?? (+e.l1 + +e.l2) * L + (+e.a1 + +e.a2) * A;
+      // medida de corte = medida terminada menos el grosor del cubrecanto en cada lado que lo lleva
+      if (settings.edgeDeduct !== false) {
+        const th = edgeType === 'rigido' ? settings.edgeThickRigid ?? 3 : settings.edgeThickFlexible ?? 1;
+        let [tl, ta] = p.cut.trim ?? [+e.a1 + +e.a2, +e.l1 + +e.l2];
+        if (p.cut.trim && swapped) [tl, ta] = [ta, tl];
+        L = r(L - th * tl);
+        A = r(A - th * ta);
+      }
       const edgeMm = p.cut.edgeMm;
       const key = `${m.id}|${materialId}|${p.name}|${L}|${A}|${+e.l1}${+e.l2}${+e.a1}${+e.a2}${isFront ? '|f' : ''}|${edgeType}|${edgeMm ?? ''}`;
       const ex = pieceMap.get(key);
       if (ex) ex.qty += 1;
-      else pieceMap.set(key, { key, moduleName: m.name, name: p.name, qty: 1, length: L, width: A, edges: { ...e }, ...(edgeMm ? { edgeMm: Math.round(edgeMm) } : {}), edgeType, materialId, materialKind: p.material === 'back' ? 'back' : 'board', front: isFront });
+      else pieceMap.set(key, { key, moduleName: m.name, name: p.name, qty: 1, length: L, width: A, edges: { ...e }, ...(edgeMm ? { edgeMm: Math.round(edgeMm) } : {}), edgeType, edgeLen: Math.round(edgeLen), materialId, materialKind: p.material === 'back' ? 'back' : 'board', front: isFront });
     }
   }
 
@@ -119,7 +130,7 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
   }
   plans.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'board' ? -1 : 1));
 
-  const edgeOf = (cp: CutPiece) => cp.edgeMm ?? (+cp.edges.l1 + +cp.edges.l2) * cp.length + (+cp.edges.a1 + +cp.edges.a2) * cp.width;
+  const edgeOf = (cp: CutPiece) => cp.edgeLen ?? cp.edgeMm ?? (+cp.edges.l1 + +cp.edges.l2) * cp.length + (+cp.edges.a1 + +cp.edges.a2) * cp.width;
   const edgeByType = {} as Record<EdgeType, number>;
   for (const ty of ['flexible', 'rigido'] as const) {
     const raw = cutPieces.filter((cp) => (cp.edgeType ?? 'flexible') === ty).reduce((s, cp) => s + cp.qty * edgeOf(cp), 0) / 1000;

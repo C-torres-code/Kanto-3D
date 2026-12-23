@@ -185,7 +185,7 @@ export function Editor({ projectId, open: openTab }: { projectId: string; open?:
                 <div className="stat" title="Cubrecanto flexible de 1 mm"><span>C. Flexible</span><b className="mono">{result.edgeByType.flexible} m</b></div>
                 <div className="stat" title="Cubrecanto rígido de 3 mm"><span>C. Rígido</span><b className="mono">{result.edgeByType.rigido} m</b></div>
               </>) : (
-                <div className="stat" title={result.edgeByType.rigido > 0 ? 'Cubrecanto rígido de 3 mm' : 'Cubrecanto flexible de 1 mm'}><span>Cubrecanto {result.edgeByType.rigido > 0 ? 'rígido' : 'flexible'}</span><b className="mono">{result.edgeMeters} m</b></div>
+                <div className="stat" title={result.edgeByType.rigido > 0 ? 'Cubrecanto rígido de 3 mm' : 'Cubrecanto flexible de 1 mm'}><span>{result.edgeByType.rigido > 0 ? 'C. Rígido' : 'C. Flexible'}</span><b className="mono">{result.edgeMeters} m</b></div>
               )}
               <div className="stat" title="Suma del ancho de todos los muebles (bajos, alacenas y torres; sin electrodomésticos). En un esquinero en L cuenta también el tramo que dobla."><span>Metros lineales</span><b className="mono">{result.finishes.linearMeters} m</b></div>
               {errors > 0 && <div className="stat" style={{ color: 'var(--err)' }}><span>Revisar</span><b>{errors} error{errors > 1 ? 'es' : ''}</b></div>}
