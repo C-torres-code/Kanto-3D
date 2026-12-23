@@ -159,7 +159,7 @@ export interface CabinetModule {
   backGroove?: boolean; // fondo de 3 mm metido en ranura (en vez de clavado atrás)
   topRails?: boolean; // bajos: false = sin los travesaños de arriba
   cornerBackBoard?: { long?: boolean; short?: boolean };
-  builtIn?: { left?: boolean; right?: boolean; frame?: number; support?: 'lateral' | 'listones' }; // support: si al lado de la pared hay entrepaños o cajones, lateral completo o listones de carga y tabla para los rieles en la pared // clóset empotrado: pared a ese lado; en vez del lateral va un marco angosto (frame mm de fondo) para las bisagras
+  builtIn?: { left?: boolean; right?: boolean; frame?: number; support?: 'lateral' | 'listones'; setback?: number }; // setback: lo de adentro (divisores, entrepaños, tubos…) empieza esta medida detrás del frente // support: si al lado de la pared hay entrepaños o cajones, lateral completo o listones de carga y tabla para los rieles en la pared // clóset empotrado: pared a ese lado; en vez del lateral va un marco angosto (frame mm de fondo) para las bisagras
   trunk?: {
     height: number;
     mode?: 'corrido' | 'aparte';

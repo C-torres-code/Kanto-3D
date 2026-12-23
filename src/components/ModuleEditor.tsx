@@ -446,6 +446,11 @@ function BuiltInOptions({ m, set }: { m: CabinetModule; set: (patch: Partial<Cab
             </label>
           </div>
         )}
+        <NumField label="Retiro de lo de adentro" suffix="mm desde el frente (divisores, entrepaños, tubos…)" value={bi.setback ?? 0} min={0} max={Math.max(0, m.depth - 250)}
+          onChange={(v) => set({ builtIn: { ...bi, setback: (v as number) > 0 ? (v as number) : undefined } })} />
+        {(bi.setback ?? 0) > 0 && <p className="small muted" style={{ margin: 0 }}>{(m.sliding ?? 0) > 0
+          ? 'Las hojas corredizas, el piso, el techo y los laterales quedan en la línea del frente; todo lo de adentro (también los cajones internos) va retirado.'
+          : 'Las puertas, el piso, el techo y los laterales quedan en la línea del frente. Divisores y entrepaños van retirados y cada divisor lleva al frente un marco para las bisagras. El frente del maletero va en la misma línea.'}</p>}
         {wall && bi.support === 'listones' && <p className="small muted" style={{ margin: 0 }}>Cada entrepaño llega a la pared y se apoya en un listón de carga atornillado al muro. Donde van cajones, una tabla del alto de los cajones va atornillada a la pared y ahí se instalan los rieles. Listones y tabla salen del mismo material del mueble.</p>}
         <label className="field" title="Corrido: los laterales suben hasta arriba y el techo del cuerpo es el piso del maletero. Aparte: el maletero es una caja independiente encima (para techos altos)">
           <span>Maletero arriba</span>

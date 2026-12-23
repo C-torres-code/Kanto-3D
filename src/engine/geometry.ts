@@ -138,6 +138,8 @@ export const SAME_BOARD_BACK = 'misma-melamina';
 
 export function buildModule(m: CabinetModule, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
   if (hasTrunk(m)) return buildWithTrunk(m, board, back, settings);
+  const sb = builtInSetback(m);
+  if (sb > 0) return buildWithSetback(m, sb, board, back, settings);
   if (m.backId !== SAME_BOARD_BACK) return buildModuleRaw(m, board, back, settings, back.thickness);
   // fondo de melamina: se arma con el espesor de la hoja y sus piezas salen de las mismas hojas del mueble
   const sameBack: BackBoard = { ...back, id: board.id, name: `${board.name} ${board.thickness} mm`, color: board.color, thickness: board.thickness, sheetLength: board.sheetLength, sheetWidth: board.sheetWidth };
@@ -597,7 +599,8 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
       const col = lay?.columns[ci];
       cols[ci]?.sections.forEach((q, k) => {
         const sl = col?.sections[k];
-        if (!sl || !(q.kind === 'cajones' || (q.innerDrawers ?? 0) > 0)) return;
+        // con corredizas los cajones son internos y llevan sus propios listones para los rieles: no va la tabla
+        if (!sl || (m.sliding ?? 0) > 0 || !(q.kind === 'cajones' || (q.innerDrawers ?? 0) > 0)) return;
         add('relleno', 'Tabla para los rieles de los cajones (atornillada a la pared)', [t, sl.height, Dc - fd - 5], [xw, sl.y0, bc], 'board', { length: sl.height, width: Dc - fd - 5, edges: E() });
       });
     }
@@ -1143,4 +1146,75 @@ function buildWithTrunk(m: CabinetModule, board: Board, back: BackBoard, setting
   }
   for (const w of top.warnings) warnings.push({ ...w, message: `Maletero: ${w.message}` });
   return { parts, hardware: addHardware(lower.hardware, top.hardware), warnings };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clóset empotrado con lo de adentro retirado del frente
+
+/** cuánto va retirado lo de adentro del frente (0 = nada) */
+export function builtInSetback(m: CabinetModule): number {
+  if (m.kind !== 'closet' || m.corner) return 0;
+  const s = m.builtIn?.setback ?? 0;
+  return s >= 5 && s < m.depth - 200 ? Math.round(s) : 0;
+}
+
+/** El frente (puertas, marcos a la pared, piso, techo, laterales) queda en la línea del frente y lo de adentro va
+ *  retirado. Con corredizas, todo lo de adentro (también los cajones internos) se arma como si el mueble fuera menos
+ *  profundo y el frente se adelanta. Con puertas normales, divisores, entrepaños y tubos se recortan atrás y cada
+ *  divisor lleva al frente un marco para las bisagras. */
+function buildWithSetback(m: CabinetModule, s: number, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
+  const D = m.depth, t = board.thickness;
+  const inner = { ...m, builtIn: { ...m.builtIn, setback: undefined } };
+  const depthAxis = (p: Part, old: number, now: number) => {
+    if (!p.cut) return;
+    if (Math.abs(p.cut.width - old) < 1) p.cut = { ...p.cut, width: now };
+    else if (Math.abs(p.cut.length - old) < 1) p.cut = { ...p.cut, length: now };
+  };
+  if ((m.sliding ?? 0) > 0) {
+    const b = buildModule({ ...inner, depth: D - s }, board, back, settings);
+    const Ds = D - s;
+    for (const p of b.parts) {
+      const front = p.pos[2] + p.size[2];
+      const isWallFrame = /Marco a la pared/.test(p.name);
+      if (p.role === 'corrediza' || p.role === 'puerta' || isWallFrame || p.role === 'zocalo') {
+        // el frente se adelanta
+        p.pos = [p.pos[0], p.pos[1], p.pos[2] + s];
+        if (p.group?.pivot) p.group = { ...p.group, pivot: [p.group.pivot[0], p.group.pivot[1], p.group.pivot[2] + s] };
+        continue;
+      }
+      if ((p.role === 'piso' || p.role === 'techo' || (p.role === 'lateral' && !isWallFrame)) && front >= Ds - 1) {
+        // piso, techo y laterales llegan hasta el frente
+        const old = p.size[2];
+        p.size = [p.size[0], p.size[1], old + s];
+        depthAxis(p, old, old + s);
+      }
+    }
+    return b;
+  }
+  const b = buildModule(inner, board, back, settings);
+  const lim = D - s;
+  const hinged = b.parts.some((p) => p.role === 'puerta');
+  const extra: Part[] = [];
+  let n = 0;
+  for (const p of b.parts) {
+    if (p.role === 'tubo') {
+      // el tubo de colgar se corre hacia atrás, al centro de lo que queda
+      p.pos = [p.pos[0], p.pos[1], p.pos[2] - s / 2];
+      continue;
+    }
+    if (!(p.role === 'divisor' || p.role === 'estante' || p.role === 'estante_fijo')) continue;
+    if (/Marco del divisor/.test(p.name)) continue;
+    const front = p.pos[2] + p.size[2];
+    if (front <= lim + 0.5) continue;
+    const old = p.size[2];
+    const now = Math.max(20, lim - p.pos[2]);
+    p.size = [p.size[0], p.size[1], now];
+    depthAxis(p, old, now);
+    if (p.role === 'divisor' && hinged) {
+      // marco al frente del divisor, del retiro de fondo: ahí van las bisagras (y con él, los rieles llegan al frente)
+      extra.push({ id: `${m.id}-mdv${n++}`, moduleId: m.id, role: 'divisor', name: 'Marco del divisor (para las bisagras)', size: [t, p.size[1], front - lim], pos: [p.pos[0], p.pos[1], lim], material: 'board', cut: { length: p.size[1], width: front - lim, edges: E(true) } });
+    }
+  }
+  b.parts.push(...extra);
+  return b;
 }
