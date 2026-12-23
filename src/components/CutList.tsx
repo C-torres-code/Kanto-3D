@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { assemblySteps, edgeLabel, type Project, type ProjectResult } from '../engine';
+import { assemblySteps, edgeLabel, machineParams, smallPieces, type Project, type ProjectResult } from '../engine';
+import { centerCsv, downloadText } from '../lib/cutExport';
 import { cutListText, materialName, openWhatsApp } from '../lib/whatsapp';
 import { useCatalog, useStore } from '../store';
 
@@ -18,6 +19,8 @@ export function CutList({ project, result }: { project: Project; result: Project
     document.body.classList.remove('print-portal-on');
   };
   const text = cutListText(project, result, catalog, workshop);
+  const small = smallPieces(result.cutPieces, catalog.settings);
+  const mpc = machineParams(catalog.settings, 'centro');
   const hw = result.hardware;
 
   const byMat = new Map<string, typeof result.cutPieces>();
@@ -35,6 +38,9 @@ export function CutList({ project, result }: { project: Project; result: Project
           <button className="btn" onClick={async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? '¡Copiada!' : 'Copiar'}</button>
         </div>
         <button className="btn" onClick={() => print('proveedor')}>🖨 Imprimir lista de cortes para el proveedor</button>
+        <button className="btn" title="Lista de piezas para el centro de corte del distribuidor: se abre en Excel. Trae medidas terminadas y de corte, veta y cantos"
+          onClick={() => downloadText(`Despiece ${project.name.replace(/[^\p{L}\p{N} _.-]/gu, '')}.csv`, centerCsv(result, catalog))}>⬇ Exportar para centro de corte (Excel)</button>
+        {catalog.settings.machine === 'centro' && small.length > 0 && <p className="small muted" style={{ margin: 0 }}>⚠ {small.length} pieza{small.length > 1 ? 's' : ''} por debajo de la medida mínima del centro de corte ({mpc.minLength}×{mpc.minWidth} mm): {small.slice(0, 4).map((c) => `${c.name} ${c.length}×${c.width}`).join(', ')}{small.length > 4 ? '…' : ''}. Pregunta si te las cortan.</p>}
       </div>
 
       <table className="tbl">
@@ -113,7 +119,7 @@ function SupplierPrint({ project, result }: { project: Project; result: ProjectR
         </div>
       </div>
       <p style={{ fontSize: 12, margin: '6px 0 10px' }}>
-        Medidas en milímetros, ya descontado el canto. Largo = sentido de la veta. Disco de {s.kerf} mm.
+        Medidas en milímetros, ya descontado el canto. Largo = sentido de la veta. {(s.machine ?? 'escuadradora') === 'cnc' ? `Fresa de ${machineParams(s).kerf} mm` : `Disco de ${machineParams(s).kerf} mm`}.
         Canto: ■ en el lado que lleva (L1 y L2 = lados largos, A1 y A2 = lados anchos).
       </p>
       {[...byMat.entries()].map(([matId, pieces]) => {

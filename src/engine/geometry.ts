@@ -653,6 +653,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
       const pc = add(role, `${name} en L (una pieza: corta ${Math.round(x1 - x0)} × ${Math.round(z1 - z0)} y quita el sobrante de ${Math.round(a)} × ${Math.round(b)})`, [x1 - x0, t, z1 - z0], [x0, y, z0], 'board',
         { length: x1 - x0, width: z1 - z0, edges: E(), edgeMm: a + b + ends2, trim: ends ? [1, 1] : [0, 0] });
       pc.cutouts = [{ pos: [x0 - 1, y - 1, fz], size: [a + 1, t + 2, b + 1] }];
+      pc.nestHole = { pos: [x0, y, fz], size: [a, t, b] }; // el sobrante: en la CNC caben otras piezas ahí
       return pc;
     }
     // frente de la punta del tramo largo (x0, fz) a la punta del tramo corto (fx, z1)
@@ -669,6 +670,9 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
     }
     const pc = add(role, `${name} en L (una pieza ${front === 'diagonal' ? 'con frente en diagonal' : 'con frente curvo'}: corta ${Math.round(x1 - x0)} × ${Math.round(z1 - z0)})`, [x1 - x0, t, z1 - z0], [x0, y, z0], 'board',
       { length: x1 - x0, width: z1 - z0, edges: E(), edgeMm: fl + ends2, trim: ends ? [1, 1] : [0, 0] });
+    // parte libre más grande en la esquina del sobrante (el triángulo, o lo que queda fuera de la curva)
+    const fr = front === 'diagonal' ? 0.5 : 1 - Math.SQRT1_2;
+    pc.nestHole = { pos: [x0, y, z1 - b * fr], size: [a * fr, t, b * fr] };
     pc.outline = [[x0, z0], [x1, z0], [x1, z1], ...[...pts].reverse(), [x0, fz]].filter((q, i, arr) => i === 0 || Math.hypot(q[0] - arr[i - 1][0], q[1] - arr[i - 1][1]) > 0.1) as [number, number][];
     return pc;
   };
@@ -767,7 +771,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
       type Bx = { pos: [number, number, number]; size: [number, number, number] };
       const rot = (b: Bx): Bx => ({ pos: [b.pos[2], b.pos[1], W - b.pos[0] - b.size[0]], size: [b.size[2], b.size[1], b.size[0]] });
       const back = (b: Bx): Bx => ({ pos: [W - b.pos[2] - b.size[2], b.pos[1], b.pos[0]], size: [b.size[2], b.size[1], b.size[0]] });
-      const each = (f: (b: Bx) => Bx, fp: (x: number, z: number) => [number, number]) => { for (const q of parts) { const r = f(q); q.pos = r.pos; q.size = r.size; if (q.cutouts) q.cutouts = q.cutouts.map(f); if (q.outline) q.outline = q.outline.map(([x, z]) => fp(x, z)); } };
+      const each = (f: (b: Bx) => Bx, fp: (x: number, z: number) => [number, number]) => { for (const q of parts) { const r = f(q); q.pos = r.pos; q.size = r.size; if (q.cutouts) q.cutouts = q.cutouts.map(f); if (q.nestHole) q.nestHole = f(q.nestHole); if (q.outline) q.outline = q.outline.map(([x, z]) => fp(x, z)); } };
       each(rot, (x, z) => [z, W - x]);
       applyObstacles({ ...m, width: L, obstacles: obsB }, parts, t, iB, y0, Hi, warn, nid);
       each(back, (x, z) => [W - z, x]);
@@ -780,6 +784,7 @@ function buildCornerL(m: CabinetModule, board: Board, back: BackBoard, settings:
       q.pos = [W - q.pos[0] - q.size[0], q.pos[1], q.pos[2]];
       if (q.cutouts) q.cutouts = q.cutouts.map((c) => ({ pos: [W - c.pos[0] - c.size[0], c.pos[1], c.pos[2]] as [number, number, number], size: c.size }));
       if (q.outline) q.outline = q.outline.map(([x, z]) => [W - x, z] as [number, number]).reverse();
+      if (q.nestHole) q.nestHole = { pos: [W - q.nestHole.pos[0] - q.nestHole.size[0], q.nestHole.pos[1], q.nestHole.pos[2]], size: q.nestHole.size };
       if (q.group?.pivot) q.group.pivot = [W - q.group.pivot[0], q.group.pivot[1], q.group.pivot[2]];
       if (q.group?.hinge) q.group.hinge = q.group.hinge === 'left' ? 'right' : 'left';
       if (q.group?.face) q.group.face = q.group.face === 'x-' ? 'x+' : 'x-';

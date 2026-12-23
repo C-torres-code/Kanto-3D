@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   DESIGNS, generateCloset, generateKitchen, moduleDecor, findCountertop, assemblySteps, type CabinetModule, normalizePrices, moduleLayout, hardwarePrims, partBoxes, seeThroughRects, subtractRects, moduleObstacles, SAME_BOARD_BACK, designOptions, sketchOptions, analyzeSketch, analyzeKitchenSketch, buildFromSpec, handlePrim, innerDrawerSpacer, col, sec, moduleFootprint, UP_Y,
   buildModule, computeProject, DEFAULT_BACKS, DEFAULT_BOARDS, DEFAULT_PRICES, DEFAULT_SETTINGS, distribute,
-  moduleFromTemplate, newProject, optimize, TEMPLATES, type Catalog,
+  moduleFromTemplate, newProject, optimize, TEMPLATES, compareMachines, planCuts, machineParams, type Catalog, type SheetLayout,
 } from '../src/engine/index';
 
 const catalog: Catalog = { boards: DEFAULT_BOARDS, backs: DEFAULT_BACKS, prices: DEFAULT_PRICES, settings: DEFAULT_SETTINGS };
@@ -1251,4 +1251,98 @@ test('bajo sin travesaños de arriba y sin travesaño delantero: las puertas lle
   const m = { ...tpl('bajo-2p'), topRails: false };
   const top = Math.max(...buildModule(m, board, back, DEFAULT_SETTINGS).parts.filter((p) => p.role === 'puerta').map((p) => p.pos[1] + p.size[1]));
   assert.ok(Math.abs(top - (m.height - DEFAULT_SETTINGS.doorGap / 2)) < 0.01, `tope ${top}`);
+});
+
+/** ¿se puede sacar todo con cortes rectos de lado a lado? (se busca un corte que no atraviese ninguna pieza y se sigue en cada lado) */
+function isGuillotine(rects: { x: number; y: number; w: number; h: number }[], x0: number, y0: number, x1: number, y1: number, depth = 0): boolean {
+  if (rects.length <= 1) return true;
+  if (depth > 60) return false;
+  for (const ax of ['x', 'y'] as const) {
+    const lo = (r: typeof rects[0]) => (ax === 'x' ? r.x : r.y), hi = (r: typeof rects[0]) => (ax === 'x' ? r.x + r.w : r.y + r.h);
+    const cands = [...new Set(rects.map(hi))].sort((a, b) => a - b);
+    for (const c of cands) {
+      if (rects.some((r) => lo(r) < c - 0.01 && hi(r) > c + 0.01)) continue;
+      const A = rects.filter((r) => hi(r) <= c + 0.01), B = rects.filter((r) => lo(r) >= c - 0.01);
+      if (!A.length || !B.length) continue;
+      return ax === 'x' ? isGuillotine(A, x0, y0, c, y1, depth + 1) && isGuillotine(B, c, y0, x1, y1, depth + 1) : isGuillotine(A, x0, y0, x1, c, depth + 1) && isGuillotine(B, x0, c, x1, y1, depth + 1);
+    }
+  }
+  return false;
+}
+function noOverlap(s: SheetLayout, k: number) {
+  const P = s.placements;
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    const a = P[i], b = P[j];
+    if (a.x < b.x + b.w + k - 0.01 && b.x < a.x + a.w + k - 0.01 && a.y < b.y + b.h + k - 0.01 && b.y < a.y + a.h + k - 0.01) return false;
+  }
+  return true;
+}
+
+test('escuadradora: planos de guillotina (cortes de lado a lado), con el grosor del disco y cortes numerados', () => {
+  const pcs = [
+    { key: 'lat', name: 'Lateral', length: 720, width: 560, qty: 8 },
+    { key: 'piso', name: 'Piso', length: 864, width: 560, qty: 6 },
+    { key: 'est', name: 'Entrepaño', length: 862, width: 520, qty: 5 },
+    { key: 'pta', name: 'Puerta', length: 717, width: 447, qty: 8 },
+    { key: 'tv', name: 'Travesaño', length: 864, width: 100, qty: 10 },
+    { key: 'z', name: 'Zócalo', length: 900, width: 100, qty: 4 },
+  ];
+  for (const stages of [2, 3] as const) for (const grain of [true, false]) {
+    const plan = optimize(pcs, { sheetLength: 2440, sheetWidth: 1830, kerf: 4, trim: 10, grain, mode: 'guillotina', stages });
+    assert.equal(plan.unplaced.length, 0);
+    assert.equal(plan.sheets.reduce((s, sh) => s + sh.placements.length, 0), pcs.reduce((s, p) => s + p.qty, 0), 'todas las piezas');
+    for (const sh of plan.sheets) {
+      assert.ok(noOverlap(sh, 4), 'no se montan y dejan el disco');
+      assert.ok(sh.placements.every((p) => p.x >= 10 - 0.01 && p.y >= 10 - 0.01 && p.x + p.w <= 2430 + 0.01 && p.y + p.h <= 1820 + 0.01), 'dentro del refilado');
+      assert.ok(isGuillotine(sh.placements.map((p) => ({ x: p.x, y: p.y, w: p.w + 4, h: p.h + 4 })), 0, 0, 2440, 1830), `guillotina (${stages} etapas)`);
+      assert.ok(sh.cuts && sh.cuts.length > 0, 'cortes');
+      assert.deepEqual(sh.cuts!.map((c) => c.n), sh.cuts!.map((_, i) => i + 1), 'numerados en orden');
+      assert.ok(sh.cuts!.every((c, i) => i === 0 || c.stage >= sh.cuts![i - 1].stage), 'primero las tiras, luego las columnas, luego los apilados');
+      if (stages === 2) assert.ok(sh.cuts!.every((c) => c.stage < 3 || /mm \(/.test(c.label)));
+      if (grain) assert.ok(sh.placements.every((p) => !p.rotated), 'con veta no se gira');
+    }
+  }
+  // el MaxRects (CNC) puede dar planos que no son de guillotina; el de guillotina siempre lo es
+  const free = optimize(pcs, { sheetLength: 2440, sheetWidth: 1830, kerf: 4, trim: 10, grain: false, mode: 'libre' });
+  assert.ok(free.sheets.length <= optimize(pcs, { sheetLength: 2440, sheetWidth: 1830, kerf: 4, trim: 10, grain: false, mode: 'guillotina', stages: 3 }).sheets.length + 1);
+});
+
+test('máquina de corte: escuadradora por defecto, parámetros por máquina y planos con cortes', () => {
+  assert.equal(machineParams(DEFAULT_SETTINGS).kerf, DEFAULT_SETTINGS.kerf, 'la escuadradora usa el disco de siempre');
+  assert.equal(machineParams(DEFAULT_SETTINGS, 'cnc').kerf, 6, 'fresa de 6 mm');
+  assert.equal(machineParams({ ...DEFAULT_SETTINGS, machines: { cnc: { kerf: 10 } } }, 'cnc').kerf, 10);
+  const p = { ...newProject('m'), modules: [tpl('bajo-2p'), tpl('bajo-cajonera'), tpl('alacena-2p')] };
+  const r = computeProject(p, catalog);
+  assert.equal(r.plans[0].machine, 'escuadradora');
+  assert.ok(r.plans.every((pl) => pl.sheets.every((s) => (s.cuts?.length ?? 0) > 0)), 'escuadradora: con orden de cortes');
+  const cnc = computeProject(p, { ...catalog, settings: { ...DEFAULT_SETTINGS, machine: 'cnc' } });
+  assert.ok(cnc.plans.every((pl) => pl.sheets.every((s) => !s.cuts)), 'la CNC no tiene orden de cortes');
+  const cmp = compareMachines(r, catalog, p);
+  assert.deepEqual(cmp.map((c) => c.machine), ['escuadradora', 'vertical', 'cnc']);
+  assert.ok(cmp.every((c) => c.sheets > 0 && c.utilization > 0 && c.utilization <= 1));
+});
+
+test('CNC: la pieza en L se dibuja con su forma y en su sobrante caben otras piezas', () => {
+  const m = { ...tpl('bajo-esquinero-l'), position: { x: 0, y: 0, z: 0, rotY: 0 } };
+  const p = { ...newProject('L'), modules: [m] };
+  const st = { ...DEFAULT_SETTINGS, machine: 'cnc' as const };
+  const r = computeProject(p, { ...catalog, settings: st });
+  const piso = r.cutPieces.find((c) => /Piso en L/.test(c.name))!;
+  assert.ok(piso.shape && piso.shape.length === 6, 'L de 6 puntas');
+  assert.ok(piso.hole && piso.hole.w > 300 && piso.hole.h > 300, 'sobrante grande');
+  const pl = r.plans.find((x) => x.kind === 'board')!;
+  const lp = pl.sheets.flatMap((s) => s.placements).filter((q) => /Piso en L|Techo en L|Entrepaño en L/.test(q.name));
+  assert.ok(lp.every((q) => q.shape && q.shape.length === 6));
+  // algo cae dentro del rectángulo de una pieza en L (en su sobrante)
+  const inside = pl.sheets.some((s) => s.placements.some((a) => a.shape && s.placements.some((b) => b !== a && b.x >= a.x - 0.5 && b.y >= a.y - 0.5 && b.x + b.w <= a.x + a.w + 0.5 && b.y + b.h <= a.y + a.h + 0.5)));
+  assert.ok(inside, 'se aprovecha el sobrante de la L');
+  // con sierra la L es un rectángulo y nada cae dentro
+  const saw = computeProject(p, catalog).plans.find((x) => x.kind === 'board')!;
+  assert.ok(saw.sheets.flatMap((s) => s.placements).every((q) => !q.shape));
+});
+
+test('centro de corte: aviso de piezas por debajo de la medida mínima', () => {
+  const p = { ...newProject('c'), modules: [tpl('bajo-cajonera')] };
+  const r = computeProject(p, { ...catalog, settings: { ...DEFAULT_SETTINGS, machine: 'centro', machines: { centro: { minLength: 250, minWidth: 120 } } } });
+  assert.ok(r.warnings.some((w) => /medida mínima del centro de corte/.test(w.message)));
 });

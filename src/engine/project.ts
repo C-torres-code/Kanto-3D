@@ -1,8 +1,8 @@
-import { normalizePrices, TIERS } from './catalog';
+import { machineParams, MACHINES, normalizePrices, TIERS } from './catalog';
 import { addHardware, buildModule, emptyHardware, moduleObstacles } from './geometry';
 import { optimize, type OptimizerPiece } from './optimizer';
 import type {
-  BackBoard, Board, BudgetLine, CabinetModule, CutPiece, EdgeType, HardwareCount, MaterialPlan, Part, Prices, Project, Settings, Tier, TierBudget, Warning,
+  BackBoard, Board, BudgetLine, CabinetModule, CutMachine, CutPiece, EdgeType, HardwareCount, MaterialPlan, Part, Prices, Project, Settings, Tier, TierBudget, Warning,
 } from './types';
 
 export interface Catalog {
@@ -88,6 +88,8 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
       }
       const edgeType = edgeTypeFor(m, p.role);
       const edgeLen = p.cut.edgeMm ?? (+e.l1 + +e.l2) * L + (+e.a1 + +e.a2) * A;
+      const finishL = L, finishA = A;
+      const sh = pieceShape(p, swapped);
       // medida de corte = medida terminada menos el grosor del cubrecanto en cada lado que lo lleva
       if (settings.edgeDeduct !== false) {
         const th = edgeType === 'rigido' ? settings.edgeThickRigid ?? 3 : settings.edgeThickFlexible ?? 1;
@@ -97,38 +99,23 @@ export function computeProject(project: Project, catalog: Catalog): ProjectResul
         A = r(A - th * ta);
       }
       const edgeMm = p.cut.edgeMm;
-      const key = `${m.id}|${materialId}|${p.name}|${L}|${A}|${+e.l1}${+e.l2}${+e.a1}${+e.a2}${isFront ? '|f' : ''}|${edgeType}|${edgeMm ?? ''}`;
+      // la forma se ajusta a la medida de corte
+      const fx = finishL ? L / finishL : 1, fy = finishA ? A / finishA : 1;
+      const shape = sh?.shape?.map(([u, v]) => [Math.round(u * fx), Math.round(v * fy)] as [number, number]);
+      const hole = sh?.hole && { x: Math.round(sh.hole.x * fx), y: Math.round(sh.hole.y * fy), w: Math.round(sh.hole.w * fx), h: Math.round(sh.hole.h * fy) };
+      const key = `${m.id}|${materialId}|${p.name}|${L}|${A}|${shape ? JSON.stringify(shape) : ''}|${+e.l1}${+e.l2}${+e.a1}${+e.a2}${isFront ? '|f' : ''}|${edgeType}|${edgeMm ?? ''}`;
       const ex = pieceMap.get(key);
       if (ex) ex.qty += 1;
-      else pieceMap.set(key, { key, moduleName: m.name, name: p.name, qty: 1, length: L, width: A, edges: { ...e }, ...(edgeMm ? { edgeMm: Math.round(edgeMm) } : {}), edgeType, edgeLen: Math.round(edgeLen), materialId, materialKind: p.material === 'back' ? 'back' : 'board', front: isFront });
+      else pieceMap.set(key, { key, moduleName: m.name, name: p.name, qty: 1, length: L, width: A, edges: { ...e }, ...(edgeMm ? { edgeMm: Math.round(edgeMm) } : {}), edgeType, edgeLen: Math.round(edgeLen), finishLength: finishL, finishWidth: finishA, ...(shape ? { shape } : {}), ...(hole ? { hole } : {}), materialId, materialKind: p.material === 'back' ? 'back' : 'board', front: isFront });
     }
   }
 
   const cutPieces = [...pieceMap.values()];
 
-  // Optimización por material
-  const byMat = new Map<string, CutPiece[]>();
-  for (const cp of cutPieces) {
-    const list = byMat.get(cp.materialId) ?? [];
-    list.push(cp);
-    byMat.set(cp.materialId, list);
-  }
-  const plans: MaterialPlan[] = [];
-  for (const [matId, list] of byMat) {
-    const isBack = list[0].materialKind === 'back';
-    const mat = isBack ? findBack(catalog, matId) : findBoard(catalog, matId);
-    const grain = !isBack && (mat as Board).grain;
-    // con veta: todas las piezas la siguen, o solo los frentes (las demás se pueden girar y se aprovecha más la hoja)
-    const onlyFronts = project.grainMode === 'frentes';
-    const pcs: OptimizerPiece[] = list.map((cp) => ({ key: cp.key, name: cp.name, length: cp.length, width: cp.width, qty: cp.qty, grain: grain && (!onlyFronts || !!cp.front) }));
-    const label = isBack ? mat.name : `${(mat as Board).brand} ${mat.name} ${(mat as Board).thickness} mm`;
-    const plan = optimize(pcs, { sheetLength: mat.sheetLength, sheetWidth: mat.sheetWidth, kerf: isBack ? 2 : settings.kerf, trim: settings.trim, grain, grainDir: isBack ? 'largo' : (mat as Board).grainDir ?? 'largo' }, matId, label, isBack ? 'back' : 'board');
-    plans.push(plan);
-    for (const u of plan.unplaced) {
-      warnings.push({ level: 'error', moduleName: list.find((c) => c.key === u.pieceKey)?.moduleName ?? '', message: `La pieza "${u.name}" (${u.length}×${u.width}) no cabe en la hoja ${label}.` });
-    }
-  }
-  plans.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'board' ? -1 : 1));
+  // Optimización por material, con la máquina de corte
+  const cut = planCuts(cutPieces, catalog, project);
+  const plans = cut.plans;
+  warnings.push(...cut.warnings);
 
   const edgeOf = (cp: CutPiece) => cp.edgeLen ?? cp.edgeMm ?? (+cp.edges.l1 + +cp.edges.l2) * cp.length + (+cp.edges.a1 + +cp.edges.a2) * cp.width;
   const edgeByType = {} as Record<EdgeType, number>;
@@ -226,4 +213,100 @@ export function edgeLabel(e: { l1: boolean; l2: boolean; a1: boolean; a2: boolea
   const a = +e.a1 + +e.a2;
   if (!l && !a) return 'sin canto';
   return [l ? `${l}L` : '', a ? `${a}A` : ''].filter(Boolean).join('+') + tag;
+}
+
+/** planos de corte de las piezas con una máquina (la de Configuraciones si no se indica) */
+export function planCuts(cutPieces: CutPiece[], catalog: Catalog, project: Project, machine: CutMachine = catalog.settings.machine ?? 'escuadradora'): { plans: MaterialPlan[]; warnings: Warning[] } {
+  const settings = catalog.settings;
+  const mp = machineParams(settings, machine);
+  const cnc = machine === 'cnc';
+  const warnings: Warning[] = [];
+  const byMat = new Map<string, CutPiece[]>();
+  for (const cp of cutPieces) {
+    const list = byMat.get(cp.materialId) ?? [];
+    list.push(cp);
+    byMat.set(cp.materialId, list);
+  }
+  const plans: MaterialPlan[] = [];
+  for (const [matId, list] of byMat) {
+    const isBack = list[0].materialKind === 'back';
+    const mat = isBack ? findBack(catalog, matId) : findBoard(catalog, matId);
+    const grain = !isBack && (mat as Board).grain;
+    // con veta: todas las piezas la siguen, o solo los frentes (las demás se pueden girar y se aprovecha más la hoja)
+    const onlyFronts = project.grainMode === 'frentes';
+    for (const cp of list) cp.grain = !!grain && (!onlyFronts || !!cp.front);
+    const pcs: OptimizerPiece[] = list.map((cp) => ({ key: cp.key, name: cp.name, length: cp.length, width: cp.width, qty: cp.qty, grain: cp.grain, hole: cp.hole, shape: cnc ? cp.shape : undefined }));
+    const label = isBack ? mat.name : `${(mat as Board).brand} ${mat.name} ${(mat as Board).thickness} mm`;
+    // el fondo de 3 mm se corta con menos pérdida en la sierra; en la CNC siempre se come la fresa
+    const kerf = isBack && !cnc ? Math.min(2, mp.kerf) : mp.kerf;
+    const plan = optimize(pcs, { sheetLength: mat.sheetLength, sheetWidth: mat.sheetWidth, kerf, trim: mp.trim, grain, grainDir: isBack ? 'largo' : (mat as Board).grainDir ?? 'largo', mode: cnc ? 'libre' : 'guillotina', stages: mp.stages }, matId, label, isBack ? 'back' : 'board');
+    plan.machine = machine;
+    plans.push(plan);
+    for (const u of plan.unplaced) {
+      warnings.push({ level: 'error', moduleName: list.find((c) => c.key === u.pieceKey)?.moduleName ?? '', message: `La pieza "${u.name}" (${u.length}×${u.width}) no cabe en la hoja ${label}.` });
+    }
+  }
+  plans.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'board' ? -1 : 1));
+  if (machine === 'centro') for (const cp of smallPieces(cutPieces, settings)) warnings.push({ level: 'aviso', moduleName: cp.moduleName, message: `"${cp.name}" (${cp.length}×${cp.width}) es más pequeña que la medida mínima del centro de corte (${mp.minLength}×${mp.minWidth}): pregunta si te la cortan o córtala en el taller.` });
+  return { plans, warnings };
+}
+
+/** piezas por debajo de la medida mínima del centro de corte */
+export function smallPieces(cutPieces: CutPiece[], settings: Settings): CutPiece[] {
+  const mp = machineParams(settings, 'centro');
+  return cutPieces.filter((cp) => Math.max(cp.length, cp.width) < mp.minLength || Math.min(cp.length, cp.width) < mp.minWidth);
+}
+
+export interface MachineCompare { machine: CutMachine; sheets: number; backSheets: number; utilization: number; wasteM2: number; cuts: number; unplaced: number }
+
+/** el mismo proyecto cortado con cada máquina: hojas de melamina, aprovechamiento y sobrante */
+export function compareMachines(result: ProjectResult, catalog: Catalog, project: Project, machines: CutMachine[] = MACHINES.filter((m) => m !== 'centro')): MachineCompare[] {
+  return machines.map((machine) => {
+    const { plans } = planCuts(result.cutPieces.map((c) => ({ ...c })), catalog, project, machine);
+    const board = plans.filter((p) => p.kind === 'board');
+    const sheets = board.reduce((s, p) => s + p.sheets.length, 0);
+    const area = board.reduce((s, p) => s + p.sheets.reduce((a, sh) => a + sh.sheetLength * sh.sheetWidth, 0), 0);
+    const used = board.reduce((s, p) => s + p.sheets.reduce((a, sh) => a + sh.usedArea, 0), 0);
+    return {
+      machine, sheets,
+      backSheets: plans.filter((p) => p.kind === 'back').reduce((s, p) => s + p.sheets.length, 0),
+      utilization: area ? used / area : 0,
+      wasteM2: Math.round((area - used) / 1e4) / 100,
+      cuts: board.reduce((s, p) => s + p.sheets.reduce((a, sh) => a + (sh.cuts?.length ?? 0), 0), 0),
+      unplaced: plans.reduce((s, p) => s + p.unplaced.length, 0),
+    };
+  });
+}
+
+/** forma de una pieza en L o con frente en diagonal o curvo, en (largo, ancho) de la pieza */
+function pieceShape(p: Part, swapped: boolean): { shape: [number, number][]; hole: { x: number; y: number; w: number; h: number } } | null {
+  if (!p.nestHole || !p.cut) return null;
+  const alongX = Math.abs(p.cut.length - p.size[0]) <= Math.abs(p.cut.length - p.size[2]);
+  const Lp = alongX ? p.size[0] : p.size[2], Ap = alongX ? p.size[2] : p.size[0];
+  const uv = (x: number, z: number): [number, number] => {
+    const q: [number, number] = alongX ? [x - p.pos[0], z - p.pos[2]] : [z - p.pos[2], x - p.pos[0]];
+    return swapped ? [q[1], q[0]] : q;
+  };
+  const [L, A] = swapped ? [Ap, Lp] : [Lp, Ap];
+  const h = p.nestHole;
+  const a = uv(h.pos[0], h.pos[2]), b = uv(h.pos[0] + h.size[0], h.pos[2] + h.size[2]);
+  const cl = (v: number, m: number) => Math.max(0, Math.min(m, v));
+  const x0 = cl(Math.min(a[0], b[0]), L), x1 = cl(Math.max(a[0], b[0]), L), y0 = cl(Math.min(a[1], b[1]), A), y1 = cl(Math.max(a[1], b[1]), A);
+  const hole = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  if (hole.w < 1 || hole.h < 1) return null;
+  let shape: [number, number][];
+  if (p.outline?.length) shape = p.outline.map(([x, z]) => uv(x, z));
+  else {
+    // rectángulo menos el sobrante de la esquina
+    const corners: [number, number][] = [[0, 0], [L, 0], [L, A], [0, A]];
+    const ci = corners.findIndex(([cx, cy]) => Math.abs(cx - (cx === 0 ? x0 : x1)) < 1 && Math.abs(cy - (cy === 0 ? y0 : y1)) < 1);
+    if (ci < 0) return null;
+    const [cx, cy] = corners[ci];
+    const ix = cx === 0 ? x1 : x0, iy = cy === 0 ? y1 : y0;
+    const prev = corners[(ci + 3) % 4], next = corners[(ci + 1) % 4];
+    const onEdge = (o: [number, number]): [number, number] => (o[1] === cy ? [ix, cy] : [cx, iy]);
+    shape = [];
+    corners.forEach((c, i) => { if (i === ci) shape.push(onEdge(prev), [ix, iy], onEdge(next)); else shape.push(c); });
+  }
+  return { shape, hole };
 }

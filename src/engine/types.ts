@@ -47,6 +47,16 @@ export interface HardwarePrices {
   cornerHinge: number; // bisagra esquinera (une las dos puertas del esquinero en L)
 }
 
+/** máquina de corte: escuadradora y sierra vertical cortan en guillotina (de lado a lado); la CNC recorta cualquier forma */
+export type CutMachine = 'escuadradora' | 'vertical' | 'cnc' | 'centro';
+export interface MachineParams {
+  kerf: number; // lo que se come cada corte: disco, o diámetro de la fresa en la CNC (también es la separación entre piezas)
+  trim: number; // refilado o margen por cada borde de la hoja
+  stages: 2 | 3; // etapas de corte en guillotina
+  minLength: number; // centro de corte: medida mínima de una pieza
+  minWidth: number;
+}
+
 export type EdgeType = 'flexible' | 'rigido'; // cubrecanto flexible (1 mm) o rígido (3 mm)
 
 export interface Prices {
@@ -69,8 +79,10 @@ export interface Prices {
 }
 
 export interface Settings {
-  kerf: number; // grosor del disco
-  trim: number; // refilado por cada borde de la hoja
+  kerf: number; // grosor del disco (escuadradora)
+  trim: number; // refilado por cada borde de la hoja (escuadradora)
+  machine?: CutMachine; // máquina con la que se corta (por defecto escuadradora)
+  machines?: Partial<Record<CutMachine, Partial<MachineParams>>>;
   doorGap: number; // luz entre frentes
   edgeExtraPercent: number; // desperdicio de cubrecanto
   depositPercent: number; // anticipo
@@ -302,6 +314,7 @@ export interface Part {
   pos: [number, number, number]; // esquina mínima (x, y, z) en coordenadas del módulo
   material: 'board' | 'front' | 'back' | 'metal';
   cut: { length: number; width: number; edges: Edges; edgeMm?: number; trim?: [number, number] } | null; // trim: lados con canto en las puntas del largo y del ancho (piezas con forma) // null = no se corta (no pasa). edgeMm: mm de canto de una pieza que no es rectangular
+  nestHole?: { pos: [number, number, number]; size: [number, number, number] }; // pieza en L o con forma: parte libre del rectángulo donde la CNC puede meter otras piezas
   outline?: [number, number][]; // pieza horizontal con forma (x, z del mueble): L en diagonal o curva
   group?: { id: string; type: 'door' | 'drawer' | 'lift' | 'slide' | 'fold'; hinge?: 'left' | 'right'; pivot?: [number, number, number]; shift?: number; face?: 'x-' | 'x+'; parent?: string; track?: number; after?: string[] };
   leg?: boolean; // pieza del tramo que dobla (esquinero en L)
@@ -320,6 +333,11 @@ export interface CutPiece {
   edges: Edges;
   edgeMm?: number; // mm de canto por pieza, cuando no es rectangular
   edgeLen?: number; // mm de canto por pieza con la medida terminada (para sumar los metros)
+  finishLength?: number; // medida terminada (con el canto)
+  finishWidth?: number;
+  grain?: boolean; // sigue la veta de la hoja
+  shape?: [number, number][]; // forma de la pieza (largo, ancho) cuando no es rectangular
+  hole?: { x: number; y: number; w: number; h: number }; // parte libre del rectángulo (CNC)
   edgeType?: EdgeType;
   materialId: string;
   materialKind: 'board' | 'back';
@@ -356,7 +374,11 @@ export interface Placement {
   w: number; // a lo largo de la hoja
   h: number;
   rotated: boolean;
+  shape?: [number, number][]; // contorno en coordenadas de la hoja (piezas con forma, CNC)
 }
+
+/** corte de guillotina, en el orden en que se hace */
+export interface SheetCut { n: number; stage: 1 | 2 | 3; x1: number; y1: number; x2: number; y2: number; label: string }
 
 export interface SheetLayout {
   materialId: string;
@@ -364,6 +386,7 @@ export interface SheetLayout {
   sheetLength: number;
   sheetWidth: number;
   placements: Placement[];
+  cuts?: SheetCut[];
   usedArea: number;
   utilization: number; // 0..1
 }
@@ -375,6 +398,7 @@ export interface MaterialPlan {
   sheets: SheetLayout[];
   unplaced: { pieceKey: string; name: string; length: number; width: number }[];
   utilization: number;
+  machine?: CutMachine;
 }
 
 export interface BudgetLine {

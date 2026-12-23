@@ -210,7 +210,7 @@ export function Editor({ projectId, open: openTab }: { projectId: string; open?:
               <>
                 {tab === 'presupuesto' && <Budget project={project} result={result} />}
                 {tab === 'despiece' && <CutList project={project} result={result} />}
-                {tab === 'corte' && <CutPlan result={result} />}
+                {tab === 'corte' && <CutPlan result={result} project={project} />}
                 {tab === 'avisos' && <Warnings warnings={result.warnings} />}
               </>
             )}

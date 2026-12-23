@@ -1,4 +1,4 @@
-import type { BackBoard, Board, Prices, Settings } from './types';
+import type { BackBoard, Board, CutMachine, MachineParams, Prices, Settings } from './types';
 
 // Catálogo inicial. Los nombres de color son referencias generales y los precios son de ejemplo:
 // cada carpintero los ajusta con su distribuidor en "Mis precios".
@@ -121,4 +121,23 @@ export function withDefaultBoards(boards: Board[] | undefined): Board[] {
   // los colores de tendencia se agregan una sola vez (si el carpintero borra alguno, no vuelve)
   if (boards.some((b) => b.id.startsWith('tn-'))) return boards;
   return [...boards, ...DEFAULT_BOARDS.filter((b) => b.id.startsWith('tn-'))];
+}
+
+export const MACHINES: CutMachine[] = ['escuadradora', 'vertical', 'cnc', 'centro'];
+export const MACHINE_LABELS: Record<CutMachine, string> = {
+  escuadradora: 'Escuadradora',
+  vertical: 'Sierra vertical',
+  cnc: 'CNC (nesting)',
+  centro: 'Centro de corte (distribuidor)',
+};
+const MACHINE_DEFAULTS: Record<CutMachine, MachineParams> = {
+  escuadradora: { kerf: 4, trim: 10, stages: 3, minLength: 0, minWidth: 0 },
+  vertical: { kerf: 4, trim: 10, stages: 3, minLength: 0, minWidth: 0 },
+  cnc: { kerf: 6, trim: 10, stages: 3, minLength: 0, minWidth: 0 },
+  centro: { kerf: 4.4, trim: 10, stages: 3, minLength: 250, minWidth: 70 },
+};
+/** parámetros de una máquina: los de Configuraciones, o los de inicio. La escuadradora usa el disco y el refilado de siempre */
+export function machineParams(settings: Settings, machine: CutMachine = settings.machine ?? 'escuadradora'): MachineParams {
+  const base = machine === 'escuadradora' ? { ...MACHINE_DEFAULTS.escuadradora, kerf: settings.kerf ?? 4, trim: settings.trim ?? 10 } : MACHINE_DEFAULTS[machine];
+  return { ...base, ...(settings.machines?.[machine] ?? {}) } as MachineParams;
 }

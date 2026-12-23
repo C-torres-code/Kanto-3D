@@ -1,5 +1,5 @@
 import { NumField } from '../components/fields';
-import { HARDWARE_TIERS, TIER_LABELS, uid, type Board, type HardwarePrices, type HardwareTier } from '../engine';
+import { HARDWARE_TIERS, MACHINE_LABELS, MACHINES, TIER_LABELS, machineParams, uid, type Board, type CutMachine, type HardwarePrices, type HardwareTier, type MachineParams } from '../engine';
 import { useStore } from '../store';
 
 export function SettingsPage() {
@@ -149,11 +149,11 @@ export function SettingsPage() {
         </div>
       </section>
 
+      <MachineSettings />
+
       <section className="card pad stack">
         <h2>Corte y condiciones</h2>
         <div className="grid3">
-          <NumField label="Grosor del disco" suffix="mm" value={settings.kerf} max={10} onChange={(v) => s.setSettings({ ...settings, kerf: v as number })} />
-          <NumField label="Refilado por borde" suffix="mm" value={settings.trim} max={50} onChange={(v) => s.setSettings({ ...settings, trim: v as number })} />
           <NumField label="Luz entre puertas" suffix="mm" value={settings.doorGap} min={1} max={10} onChange={(v) => s.setSettings({ ...settings, doorGap: v as number })} />
           <NumField label="Puerta bajo el travesaño delantero" suffix="mm desde su borde de arriba" value={settings.counterTopGap ?? 50} min={0} max={150} onChange={(v) => s.setSettings({ ...settings, counterTopGap: v as number })} />
           <NumField label="Cubrecanto extra" suffix="%" value={settings.edgeExtraPercent} max={50} onChange={(v) => s.setSettings({ ...settings, edgeExtraPercent: v as number })} />
@@ -181,5 +181,60 @@ export function SettingsPage() {
         <div><button className="btn sm danger" onClick={() => { if (confirm('¿Volver a los precios y colores de ejemplo?')) s.resetCatalog(); }}>Restaurar valores de ejemplo</button></div>
       </section>
     </main>
+  );
+}
+
+const MACHINE_HELP: Record<CutMachine, string> = {
+  escuadradora: 'Corta en guillotina: primero tiras de lado a lado y luego cada tira en piezas. El plano trae los cortes numerados en orden.',
+  vertical: 'La hoja va parada y el disco corta de lado a lado (guillotina). El plano trae los cortes numerados en orden.',
+  cnc: 'La fresa recorta cualquier forma: las piezas en L, en diagonal o curvas salen con su forma y en su sobrante caben otras piezas. La fresa es también la separación entre piezas.',
+  centro: 'El distribuidor corta en su seccionadora (guillotina). Exporta la lista desde el despiece y revisa las piezas más pequeñas que su medida mínima.',
+};
+
+function MachineSettings() {
+  const s = useStore();
+  const settings = s.settings;
+  const machine = settings.machine ?? 'escuadradora';
+  const mp = machineParams(settings, machine);
+  const setMp = (patch: Partial<MachineParams>) => {
+    // la escuadradora guarda el disco y el refilado en los campos de siempre
+    if (machine === 'escuadradora' && (patch.kerf !== undefined || patch.trim !== undefined)) {
+      s.setSettings({ ...settings, ...(patch.kerf !== undefined ? { kerf: patch.kerf } : {}), ...(patch.trim !== undefined ? { trim: patch.trim } : {}) });
+      return;
+    }
+    s.setSettings({ ...settings, machines: { ...settings.machines, [machine]: { ...settings.machines?.[machine], ...patch } } });
+  };
+  const saw = machine !== 'cnc';
+  return (
+    <section className="card pad stack">
+      <h2>Máquina de corte</h2>
+      <div className="row wrap" style={{ gap: 8 }} role="radiogroup" aria-label="Máquina de corte">
+        {MACHINES.map((m) => (
+          <button key={m} role="radio" aria-checked={machine === m} className={`fchip ${machine === m ? 'on' : ''}`} style={{ height: 36 }} onClick={() => s.setSettings({ ...settings, machine: m })}>{MACHINE_LABELS[m]}</button>
+        ))}
+      </div>
+      <p className="small muted" style={{ margin: 0 }}>{MACHINE_HELP[machine]}</p>
+      <div className="grid3">
+        {saw ? (
+          <NumField label="Grosor del disco" suffix="mm" value={mp.kerf} max={10} onChange={(v) => setMp({ kerf: v as number })} />
+        ) : (
+          <NumField label="Diámetro de la fresa" suffix="mm (separación entre piezas)" value={mp.kerf} min={2} max={20} onChange={(v) => setMp({ kerf: v as number })} />
+        )}
+        <NumField label={saw ? 'Refilado por borde' : 'Margen del borde de la hoja'} suffix="mm" value={mp.trim} max={50} onChange={(v) => setMp({ trim: v as number })} />
+        {saw && (
+          <label className="field" title="2 etapas: tiras y luego piezas. 3 etapas: además se apilan piezas del mismo ancho en una columna y se separan con otro corte (aprovecha más la hoja)">
+            <span>Etapas de corte</span>
+            <select className="input" value={mp.stages} onChange={(e) => setMp({ stages: Number(e.target.value) as 2 | 3 })}>
+              <option value={2}>2 etapas (tiras y piezas)</option>
+              <option value={3}>3 etapas (aprovecha más)</option>
+            </select>
+          </label>
+        )}
+        {machine === 'centro' && (<>
+          <NumField label="Medida mínima: largo" suffix="mm" value={mp.minLength} max={2000} onChange={(v) => setMp({ minLength: v as number })} />
+          <NumField label="Medida mínima: ancho" suffix="mm" value={mp.minWidth} max={1000} onChange={(v) => setMp({ minWidth: v as number })} />
+        </>)}
+      </div>
+    </section>
   );
 }
