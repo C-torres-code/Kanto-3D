@@ -1435,19 +1435,10 @@ test('empotrado: listones de carga y tabla para rieles en la pared en vez del la
 
 test('empotrado: lo de adentro retirado del frente (corredizas y puertas normales); sin tabla de rieles con corredizas', () => {
   const t = board.thickness;
-  // puertas normales
+  // con puertas normales el retiro no aplica (solo con corredizas)
   const m = { ...tpl('emp-3c'), builtIn: { left: true, right: true, setback: 100 } };
-  const D = m.depth;
   const p = buildModule(m, board, back, DEFAULT_SETTINGS).parts;
-  const divs = p.filter((q) => q.role === 'divisor' && !/Marco del divisor/.test(q.name));
-  assert.ok(divs.length > 0 && divs.every((q) => Math.abs(q.pos[2] + q.size[2] - (D - 100)) < 0.5), 'divisores retirados');
-  const mk = p.filter((q) => /Marco del divisor/.test(q.name));
-  assert.equal(mk.length, divs.length, 'un marco al frente de cada divisor (también en el maletero)');
-  assert.ok(mk.every((q) => Math.abs(q.pos[2] - (D - 100)) < 0.5 && Math.abs(q.size[2] - 100) < 0.5));
-  assert.ok(p.filter((q) => q.role === 'estante').every((q) => q.pos[2] + q.size[2] <= D - 100 + 0.5), 'entrepaños retirados');
-  const doors = p.filter((q) => q.role === 'puerta');
-  assert.ok(doors.every((q) => Math.abs(q.pos[2] - D) < 0.5), 'puertas del cuerpo y del maletero en la misma línea');
-  assert.ok(p.filter((q) => q.role === 'piso').every((q) => q.pos[2] + q.size[2] >= D - 0.5), 'el piso llega al frente');
+  assert.ok(p.filter((q) => q.role === 'divisor').every((q) => q.pos[2] + q.size[2] >= m.depth - 1), 'sin retiro');
   // corredizas: todo lo de adentro, también los cajones internos
   const c = { ...tpl('emp-corredizas'), builtIn: { left: true, right: true, setback: 100, support: 'listones' as const } };
   const pc = buildModule(c, board, back, DEFAULT_SETTINGS).parts;
@@ -1455,10 +1446,52 @@ test('empotrado: lo de adentro retirado del frente (corredizas y puertas normale
   assert.ok(pc.filter((q) => q.role === 'corrediza').every((q) => q.pos[2] >= c.depth - 0.5), 'hojas en el frente');
   assert.ok(pc.filter((q) => q.role === 'lateral' && !/Marco/.test(q.name)).every((q) => q.pos[2] + q.size[2] >= c.depth - 0.5));
   const yTop = c.height - c.trunk!.height;
-  assert.ok(!pc.some((q) => q.role === 'divisor' && /Marco del divisor/.test(q.name) && q.pos[1] < yTop - t), 'abajo (corredizas, sin bisagras) no van marcos en los divisores');
-  assert.ok(pc.some((q) => /Marco del divisor/.test(q.name) && q.pos[1] >= yTop - t), 'el maletero con puertas normales sí los lleva');
+  assert.ok(!pc.some((q) => /Marco del divisor/.test(q.name)), 'sin marcos en los divisores');
+  assert.ok(pc.filter((q) => q.role === 'puerta' && q.pos[1] >= yTop).every((q) => Math.abs(q.pos[2] - c.depth) < 0.5), 'el frente del maletero en la misma línea');
+  // los entrepaños retirados que ya no tocan el marco no llevan destaje
+  const shelves = pc.filter((q) => q.role === 'estante' || q.role === 'estante_fijo');
+  const frames = pc.filter((q) => /Marco a la pared/.test(q.name));
+  for (const sh of shelves) {
+    const touches = frames.some((f) => sh.pos[2] + sh.size[2] > f.pos[2] + 0.5 && Math.min(sh.pos[0] + sh.size[0], f.pos[0] + f.size[0]) - Math.max(sh.pos[0], f.pos[0]) > 0.5);
+    assert.equal(!!sh.cutouts?.some((c) => c.pos[2] >= c.pos[2] && /para el marco/.test(sh.name)), touches, sh.name);
+  }
   assert.ok(!pc.some((q) => /Tabla para los rieles/.test(q.name)), 'con corredizas no va la tabla de rieles');
   // con puertas normales sí va la tabla
   const b2 = buildModule({ ...tpl('emp-2c'), builtIn: { left: true, right: true, support: 'listones' as const } }, board, back, DEFAULT_SETTINGS).parts;
   assert.ok(b2.some((q) => /Tabla para los rieles/.test(q.name)));
+});
+
+test('maletero partido, maletero de solo frente en travesaño y corredizas sin piso', () => {
+  const t = board.thickness;
+  const base = tpl('emp-3c');
+  const yTop = base.height - base.trunk!.height;
+  // partido: el marco de la pared llega al piso del maletero y otro sigue encima
+  const pp = buildModule({ ...base, trunk: { ...base.trunk!, mode: 'partido' } }, board, back, DEFAULT_SETTINGS).parts;
+  const frames = pp.filter((q) => /Marco a la pared/.test(q.name) && q.pos[0] < 1);
+  assert.equal(frames.length, 2, 'dos marcos del lado izquierdo');
+  const [lo, hi] = frames.sort((a, b) => a.pos[1] - b.pos[1]);
+  assert.ok(Math.abs(lo.pos[1] + lo.size[1] - (yTop - t)) < 0.5, 'el de abajo llega al piso del maletero');
+  assert.ok(Math.abs(hi.pos[1] - yTop) < 0.5 && Math.abs(hi.pos[1] + hi.size[1] - (base.height - t)) < 0.5, 'el de arriba va del piso al techo del maletero');
+  const pm = pp.filter((q) => q.role === 'techo' && q.pos[1] < yTop);
+  assert.ok(pm.some((q) => q.pos[0] < 0.5) && pm.some((q) => q.pos[0] + q.size[0] > base.width - 0.5), 'piso del maletero de lado a lado');
+  // frente en travesaño
+  const fr = buildModule({ ...base, trunk: { height: 450, mode: 'frente' } }, board, back, DEFAULT_SETTINGS).parts;
+  const rail = fr.filter((q) => q.name === 'Travesaño del frente del maletero');
+  assert.equal(rail.length, 1);
+  assert.equal(rail[0].size[2], 100, 'del ancho del marco');
+  assert.ok(Math.abs(rail[0].pos[1] - (base.height - t)) < 0.5);
+  assert.equal(fr.filter((q) => q.name === 'Travesaño del medio del maletero').length, 2, 'por defecto, uno por divisor');
+  assert.ok(!fr.some((q) => q.pos[1] >= yTop && (q.role === 'puerta' || q.role === 'techo')), 'sin puertas ni techo');
+  assert.equal(buildModule({ ...base, trunk: { height: 450, mode: 'frente', posts: 0 } }, board, back, DEFAULT_SETTINGS).parts.filter((q) => q.name === 'Travesaño del medio del maletero').length, 0);
+  assert.equal(buildModule({ ...base, trunk: { height: 450, mode: 'frente', posts: 1 } }, board, back, DEFAULT_SETTINGS).parts.filter((q) => q.name === 'Travesaño del medio del maletero').length, 1);
+  // corredizas sin piso
+  const c = tpl('emp-corredizas');
+  for (const setback of [undefined, 100]) {
+    const pc = buildModule({ ...c, builtIn: { left: true, right: true, floorRail: true, setback } }, board, back, DEFAULT_SETTINGS).parts;
+    assert.ok(!pc.some((q) => q.role === 'piso'), 'sin piso');
+    const tr = pc.filter((q) => /Travesaño del piso/.test(q.name));
+    assert.equal(tr.length, 1);
+    assert.ok(Math.abs(tr[0].pos[2] + tr[0].size[2] - c.depth) < 0.5, 'al frente');
+    assert.ok(pc.filter((q) => q.name === 'Divisor').every((q) => Math.abs(q.pos[1] - Math.max(0, c.plinth)) < 0.5), 'divisores hasta la base');
+  }
 });

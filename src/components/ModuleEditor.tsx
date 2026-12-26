@@ -446,24 +446,36 @@ function BuiltInOptions({ m, set }: { m: CabinetModule; set: (patch: Partial<Cab
             </label>
           </div>
         )}
-        <NumField label="Retiro de lo de adentro" suffix="mm desde el frente (divisores, entrepaños, tubos…)" value={bi.setback ?? 0} min={0} max={Math.max(0, m.depth - 250)}
-          onChange={(v) => set({ builtIn: { ...bi, setback: (v as number) > 0 ? (v as number) : undefined } })} />
-        {(bi.setback ?? 0) > 0 && <p className="small muted" style={{ margin: 0 }}>{(m.sliding ?? 0) > 0
-          ? 'Las hojas corredizas, el piso, el techo y los laterales quedan en la línea del frente; todo lo de adentro (también los cajones internos) va retirado.'
-          : 'Las puertas, el piso, el techo y los laterales quedan en la línea del frente. Divisores y entrepaños van retirados y cada divisor lleva al frente un marco para las bisagras. El frente del maletero va en la misma línea.'}</p>}
+        {(m.sliding ?? 0) > 0 && (<>
+          <NumField label="Retiro de lo de adentro" suffix="mm desde el frente (divisores, entrepaños, tubos, cajones internos)" value={bi.setback ?? 0} min={0} max={Math.max(0, m.depth - 250)}
+            onChange={(v) => set({ builtIn: { ...bi, setback: (v as number) > 0 ? (v as number) : undefined } })} />
+          {(bi.setback ?? 0) > 0 && <p className="small muted" style={{ margin: 0 }}>Las hojas corredizas, el piso, el techo, los laterales y el frente del maletero quedan en la línea del frente; todo lo de adentro va retirado.</p>}
+          <label className="check" title="Se quita el piso del mueble; al frente va un travesaño del ancho del marco y ahí se ponen los rieles de abajo">
+            <input type="checkbox" checked={!!bi.floorRail} onChange={(e) => set({ builtIn: { ...bi, floorRail: e.target.checked || undefined } })} /> Sin piso: solo un travesaño al frente para los rieles
+          </label>
+        </>)}
         {wall && bi.support === 'listones' && <p className="small muted" style={{ margin: 0 }}>Cada entrepaño llega a la pared y se apoya en un listón de carga atornillado al muro. Donde van cajones, una tabla del alto de los cajones va atornillada a la pared y ahí se instalan los rieles. Listones y tabla salen del mismo material del mueble.</p>}
-        <label className="field" title="Corrido: los laterales suben hasta arriba y el techo del cuerpo es el piso del maletero. Aparte: el maletero es una caja independiente encima (para techos altos)">
+        <label className="field" title="Corrido: los laterales suben hasta arriba. Partido: el techo del cuerpo es el piso del maletero de lado a lado y encima siguen los marcos. Aparte: caja independiente (techos altos). Solo frente: travesaño al frente arriba, marcos a los lados y travesaños del medio, sin puertas">
           <span>Maletero arriba</span>
           <select className="input" value={tr ? tr.mode ?? 'corrido' : 'no'} onChange={(e) => {
             const v = e.target.value;
-            set({ trunk: v === 'no' ? undefined : { height: tr?.height ?? 450, ...tr, mode: v as 'corrido' | 'aparte' } });
+            set({ trunk: v === 'no' ? undefined : { height: tr?.height ?? 450, ...tr, mode: v as NonNullable<CabinetModule['trunk']>['mode'] } });
           }}>
             <option value="no">Sin maletero</option>
             <option value="corrido">Corrido (los laterales suben)</option>
+            <option value="partido">Partido (el piso va de lado a lado y encima siguen los marcos)</option>
             <option value="aparte">Aparte (caja independiente encima)</option>
+            <option value="frente">Solo frente en travesaño (abierto)</option>
           </select>
         </label>
-        {tr && (<>
+        {tr && tr.mode === 'frente' && (
+          <div className="grid2">
+            <NumField label="Alto del maletero" suffix="mm" value={tr.height} min={150} max={1000} onChange={(v) => setTr({ height: v as number })} />
+            <NumField label="Travesaños del medio" suffix={`auto: ${Math.max(0, m.columns.length - 1)} (uno por divisor)`} value={tr.posts ?? 'auto'} allowAuto min={0} max={10}
+              onChange={(v) => setTr({ posts: v === 'auto' ? undefined : (v as number) })} />
+          </div>
+        )}
+        {tr && tr.mode !== 'frente' && (<>
           <div className="grid2">
             <NumField label="Alto del maletero" suffix="mm" value={tr.height} min={150} max={1000} onChange={(v) => setTr({ height: v as number })} />
             <NumField label="Divisiones del maletero" suffix={`auto: ${m.columns.length || 1} (como abajo)`} value={tr.divisions ?? 'auto'} allowAuto min={1} max={10}
