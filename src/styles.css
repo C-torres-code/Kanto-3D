@@ -54,7 +54,8 @@ h2 { font-size: 18px; }
 h3 { font-size: 15px; }
 a { color: var(--accent); }
 
-.app { display: flex; flex-direction: column; height: 100%; }
+.app { display: flex; flex-direction: column; min-height: 100%; }
+.app.in-editor { height: 100%; }
 .topbar { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; }
 .topbar nav { display: flex; gap: 4px; margin-left: 12px; }
 .topbar .spacer { flex: 1; }
@@ -468,3 +469,9 @@ ol.steps { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: 
 .colpill.on { background: var(--text); border-color: var(--text); color: var(--bg); }
 .colpill.add { font-size: 18px; }
 .gnav-brand .b3d { color: var(--accent); margin-left: .35em; letter-spacing: .12em; }
+
+/* planos de corte para imprimir: una hoja por página */
+.plans-print .plan-page { break-inside: avoid; page-break-inside: avoid; margin-bottom: 18px; }
+.plans-print .plan-page + .plan-page { break-before: page; page-break-before: always; }
+.plans-print .sheet svg { width: 100%; height: auto; max-height: 62vh; }
+@media print { .plans-print .sheet { color: #111; } .plans-print .sheet .muted, .plans-print .sheet b { color: #111 !important; } }

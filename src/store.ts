@@ -57,6 +57,7 @@ interface State {
   updateModule: (projectId: string, moduleId: string, patch: Partial<CabinetModule>) => void;
   removeModule: (projectId: string, moduleId: string) => void;
   duplicateModule: (projectId: string, moduleId: string) => void;
+  includeProject: (targetId: string, sourceId: string) => void;
   selectModule: (id: string | null) => void;
   setBoards: (b: Board[]) => void;
   setBacks: (b: BackBoard[]) => void;
@@ -184,6 +185,19 @@ export const useStore = create<State>()(
         const sameLevel = p.modules.filter((x) => (x.kind === 'alto') === (m.kind === 'alto'));
         const copy: CabinetModule = { ...structuredClone(m), id: uid('m'), position: { ...m.position, x: nextX(sameLevel) } };
         set((s) => ({ projects: s.projects.map((x) => (x.id === projectId ? touch({ ...x, modules: [...x.modules, copy] }) : x)), selectedModuleId: copy.id }));
+      },
+      includeProject: (targetId, sourceId) => {
+        // copia los muebles de otro proyecto (del mismo cliente, por ejemplo) para cotizarlos y cortarlos juntos
+        const s = get();
+        const target = s.projects.find((x) => x.id === targetId);
+        const src = s.projects.find((x) => x.id === sourceId);
+        if (!target || !src || !src.modules.length || targetId === sourceId) return;
+        const copies = structuredClone(src.modules).map((m) => ({ ...m, id: uid('m'), name: `${m.name} · ${src.name}` }));
+        // se ponen a la derecha de lo que ya hay, con 60 cm de espacio, para que no se monten
+        const right = target.modules.length ? Math.max(...target.modules.map((m) => m.position.x + (Math.abs(Math.cos((m.position.rotY * Math.PI) / 180)) > 0.5 ? m.width : m.depth))) : 0;
+        const shift = target.modules.length ? right + 600 - Math.min(...copies.map((m) => m.position.x)) : 0;
+        const moved = copies.map((m) => ({ ...m, position: { ...m.position, x: m.position.x + shift } }));
+        set({ projects: s.projects.map((p) => (p.id === targetId ? touch({ ...p, modules: [...p.modules, ...moved] }) : p)), selectedModuleId: null });
       },
       selectModule: (selectedModuleId) => set({ selectedModuleId }),
       setBoards: (boards) => set({ boards }),

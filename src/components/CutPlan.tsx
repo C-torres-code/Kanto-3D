@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { compareMachines, MACHINE_LABELS, type Project, type ProjectResult, type SheetLayout } from '../engine';
 import { useCatalog, useStore } from '../store';
 
@@ -18,6 +19,15 @@ export function CutPlan({ result, project }: { result: ProjectResult; project: P
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const cmp = useMemo(() => (compare ? compareMachines(result, catalog, project) : []), [compare, result, catalog.settings, catalog.boards, catalog.backs, project]);
   const saw = machine !== 'cnc';
+  const [printing, setPrinting] = useState(false);
+  const printPlans = () => {
+    flushSync(() => setPrinting(true));
+    // se imprime solo la hoja de planos (fuera de los paneles con scroll, para que salgan todas las páginas)
+    document.body.classList.add('print-portal-on');
+    window.print();
+    document.body.classList.remove('print-portal-on');
+    setPrinting(false);
+  };
   return (
     <div className="stack">
       <div className="row wrap" style={{ gap: 8 }}>
@@ -25,7 +35,9 @@ export function CutPlan({ result, project }: { result: ProjectResult; project: P
         {saw && <label className="check small"><input type="checkbox" checked={showCuts} onChange={(e) => setShowCuts(e.target.checked)} /> Orden de cortes</label>}
         <span className="grow" />
         <button className="btn sm" onClick={() => setCompare(!compare)}>{compare ? 'Ocultar comparación' : '⚖ Comparar máquinas'}</button>
+        <button className="btn sm" onClick={printPlans} title="Imprime los planos de corte: una hoja por página, con el orden de cortes">🖨 Imprimir Planos</button>
       </div>
+      {printing && createPortal(<PlansPrint result={result} project={project} machine={MACHINE_LABELS[machine]} saw={saw} />, document.body)}
       {compare && (
         <div className="card pad" style={{ boxShadow: 'none' }}>
           <table className="tbl small">
@@ -65,7 +77,7 @@ export function CutPlan({ result, project }: { result: ProjectResult; project: P
   );
 }
 
-function Sheet({ s, total, showCuts }: { s: SheetLayout; total: number; showCuts: boolean }) {
+function Sheet({ s, total, showCuts, print = false }: { s: SheetLayout; total: number; showCuts: boolean; print?: boolean }) {
   const L = s.sheetLength;
   const W = s.sheetWidth;
   const fs = 42;
@@ -121,14 +133,54 @@ function Sheet({ s, total, showCuts }: { s: SheetLayout; total: number; showCuts
         })}
         <rect x={0} y={0} width={L} height={W} fill="none" stroke="#1f2a30" strokeWidth={8} />
       </svg>
-      {cuts.length > 0 && (
+      {cuts.length > 0 && (print ? (
+        <div className="small" style={{ marginTop: 6 }}>
+          <b>Orden de cortes ({cuts.length})</b>
+          <ol style={{ margin: '4px 0 0', paddingLeft: 22, columns: 3, columnGap: 18 }}>
+            {cuts.map((c) => <li key={c.n}>{c.label}</li>)}
+          </ol>
+        </div>
+      ) : (
         <details className="small" style={{ marginTop: 4 }}>
           <summary>Orden de cortes de la hoja {s.index + 1} ({cuts.length})</summary>
           <ol style={{ margin: '6px 0 0', paddingLeft: 22, columns: 2, columnGap: 18 }}>
             {cuts.map((c) => <li key={c.n}>{c.label}</li>)}
           </ol>
         </details>
-      )}
+      ))}
+    </div>
+  );
+}
+
+/** Planos de corte para imprimir: encabezado y una hoja por página, con su orden de cortes */
+function PlansPrint({ result, project, machine, saw }: { result: ProjectResult; project: Project; machine: string; saw: boolean }) {
+  const today = new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
+  const total = result.plans.reduce((a, p) => a + p.sheets.length, 0);
+  return (
+    <div className="print-only print-portal doc plans-print">
+      <div className="doc-h">
+        <div>
+          <h1 style={{ margin: 0 }}>Planos de corte</h1>
+          <div>{project.name}{project.client?.name ? ` · ${project.client.name}` : ''}</div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <div>{today}</div>
+          <div>Máquina: <b>{machine}</b></div>
+          <div>{total} hoja{total === 1 ? '' : 's'} en total</div>
+        </div>
+      </div>
+      {result.plans.map((plan) => (
+        <div key={plan.materialId}>
+          {plan.sheets.map((s) => (
+            <div key={s.index} className="plan-page">
+              <h3 style={{ margin: '0 0 6px' }}>{plan.materialName} · {plan.sheets.length} hoja{plan.sheets.length === 1 ? '' : 's'} · {Math.round(plan.utilization * 100)}% aprovechado</h3>
+              <Sheet s={s} total={plan.sheets.length} showCuts={saw} print />
+            </div>
+          ))}
+          {plan.unplaced.length > 0 && <p><b>No caben en la hoja:</b> {plan.unplaced.map((u) => `${u.name} ${u.length}×${u.width}`).join(', ')}</p>}
+        </div>
+      ))}
+      <p className="small">{saw ? 'Refila los bordes de la hoja antes de empezar. Sigue los números: primero las tiras, luego cada tira en piezas y al final los cortes de piezas apiladas y recortes. ' : ''}↻ = pieza girada. Medidas en milímetros.</p>
     </div>
   );
 }

@@ -33,6 +33,16 @@ export function Editor({ projectId, open: openTab }: { projectId: string; open?:
   const select = useStore((s) => s.selectModule);
   const removeModule = useStore((s) => s.removeModule);
   const duplicateModule = useStore((s) => s.duplicateModule);
+  const includeProject = useStore((s) => s.includeProject);
+  const allProjects = useStore((s) => s.projects);
+  const [incOpen, setIncOpen] = useState(false);
+  // otros proyectos con muebles; primero los del mismo cliente
+  const others = useMemo(() => {
+    const me = allProjects.find((p) => p.id === projectId);
+    const cn = me?.client?.name?.trim().toLowerCase();
+    return allProjects.filter((p) => p.id !== projectId && p.modules.length > 0)
+      .sort((a, b) => (+(b.client?.name?.trim().toLowerCase() === cn && !!cn)) - (+(a.client?.name?.trim().toLowerCase() === cn && !!cn)));
+  }, [allProjects, projectId]);
   const go = useStore((s) => s.go);
   const catalog = useCatalog();
   const [libOpen, setLibOpen] = useState(() => !!openTab || (!!project && project.modules.length === 0));
@@ -91,8 +101,25 @@ export function Editor({ projectId, open: openTab }: { projectId: string; open?:
           <div className="pad stack">
             <div className="row">
               <h3 className="grow">Muebles</h3>
+              <button className="btn sm" onClick={() => setIncOpen(!incOpen)} title="Trae los muebles de otro proyecto (del mismo cliente, por ejemplo) para cotizarlos y mandarlos a cortar juntos">⤵ Incluir proyecto</button>
               <button className="btn sm primary" onClick={() => setLibOpen(true)}>＋ Agregar</button>
             </div>
+            {incOpen && (
+              <div className="card pad stack" style={{ boxShadow: 'none', gap: 6 }}>
+                <span className="small muted">Escoge el proyecto: sus muebles se copian a este, a la derecha de lo que ya hay. El otro proyecto queda igual.</span>
+                {others.length === 0 && <span className="small muted">No hay otros proyectos con muebles.</span>}
+                {others.map((o) => (
+                  <button key={o.id} className="libitem" style={{ textAlign: 'left' }} onClick={() => {
+                    if (!confirm(`¿Incluir los ${o.modules.length} muebles de "${o.name}" en este proyecto?`)) return;
+                    includeProject(project.id, o.id);
+                    setIncOpen(false);
+                  }}>
+                    <b>{o.name}</b>
+                    <span className="muted small">{o.client?.name ? `${o.client.name} · ` : ''}{o.modules.length} mueble{o.modules.length === 1 ? '' : 's'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {project.modules.length === 0 && (
               <button className="libitem" onClick={() => setLibOpen(true)} style={{ textAlign: 'left' }}>
                 <b>Empieza tu diseño</b>
