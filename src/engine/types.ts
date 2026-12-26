@@ -25,7 +25,11 @@ export interface Board {
   grainDir?: 'largo' | 'ancho'; // hacia dónde corre la veta en la hoja (por defecto a lo largo)
   rh: boolean; // resistente a la humedad
   price: number; // por hoja
+  half?: HalfSheet; // el distribuidor vende media hoja
 }
+
+/** media hoja: cortada a lo ancho (mitad del largo, 1220 × 1830) o a lo largo (mitad del ancho, 2440 × 915) */
+export interface HalfSheet { cut: 'ancho' | 'largo'; price?: number } // price vacío = la mitad de la hoja
 
 export interface BackBoard {
   id: string;
@@ -35,6 +39,7 @@ export interface BackBoard {
   sheetLength: number;
   sheetWidth: number;
   price: number;
+  half?: HalfSheet;
 }
 
 export interface HardwarePrices {
@@ -401,6 +406,7 @@ export interface SheetLayout {
   sheetWidth: number;
   placements: Placement[];
   cuts?: SheetCut[];
+  half?: boolean; // media hoja (sheetLength/sheetWidth ya son los de la media hoja)
   usedArea: number;
   utilization: number; // 0..1
 }

@@ -3,7 +3,7 @@ import { useInstallButton } from '../App';
 import { HeroKitchen } from '../components/HeroKitchen';
 import { IsoPreview } from '../components/IsoPreview';
 import { IconArrow, IconCalendar, IconClock, IconCloset, IconDownload, IconGrid, IconHeart, IconKitchen, IconPlus, IconSearch, IconSketch, IconSparkle } from '../components/icons';
-import { formatMoney, type Project } from '../engine';
+import { formatMoney, formatSheets, sheetsLabel, type Project } from '../engine';
 import { CATALOG_ITEMS, CATEGORIES } from '../lib/catalog-items';
 import { expiringQuotes, figures, GROUP_PILL, groupOf, initials, monthSummary, shortMoney, timeAgo, tint, upcomingDeliveries } from '../lib/insights';
 import { STATUS_LABEL } from './Projects';
@@ -71,7 +71,7 @@ export function Home() {
           {last && lastFig ? (
             <>
               <div className="ftag hide-m" style={{ left: 0, top: 64 }}><small>METROS LINEALES</small><b className="serif">{lastFig.linear.toLocaleString('es-CO')} m</b></div>
-              <div className="ftag hide-m" style={{ right: 24, top: 30 }}><b>{lastFig.pieces} piezas</b><div className="muted small">{lastFig.sheets} hoja{lastFig.sheets === 1 ? '' : 's'} · {last.name}</div></div>
+              <div className="ftag hide-m" style={{ right: 24, top: 30 }}><b>{lastFig.pieces} piezas</b><div className="muted small">{sheetsLabel(lastFig.sheets)} · {last.name}</div></div>
               <div className="ftag" style={{ right: 40, bottom: 24 }}><small>COTIZACIÓN</small><b className="serif" style={{ color: 'var(--accent)', fontSize: 22 }}>{formatMoney(lastFig.total, cur)}</b></div>
             </>
           ) : (
@@ -94,7 +94,7 @@ export function Home() {
       <section className="kpis" aria-label="Resumen del mes">
         <div className="gpanel kpi"><div><div className="lbl">Cotizado este mes</div><div className="val">{shortMoney(month.quoted)}</div><div className="sub" style={delta !== null ? { color: delta >= 0 ? 'var(--ok)' : 'var(--err)' } : undefined}>{delta !== null ? `${delta >= 0 ? '+' : ''}${delta}% vs el mes pasado` : `${month.sentCount} ${month.sentCount === 1 ? 'cotización' : 'cotizaciones'}`}</div></div>{bars(month.series.quoted)}</div>
         <div className="gpanel kpi"><div><div className="lbl">Aprobados este mes</div><div className="val">{month.approved}{month.sentCount ? <span className="muted" style={{ fontSize: 18 }}> de {month.sentCount}</span> : null}</div><div className="sub" style={{ color: 'var(--ok)' }}>{month.sentCount ? `${Math.round((month.approved / month.sentCount) * 100)}% de cierre` : 'Envía tu primera cotización'}</div></div>{bars(month.series.approved)}</div>
-        <div className="gpanel kpi"><div><div className="lbl">Hojas de melamina</div><div className="val">{month.sheets}</div><div className="sub">en proyectos aprobados</div></div>{bars(month.series.sheets)}</div>
+        <div className="gpanel kpi"><div><div className="lbl">Hojas de melamina</div><div className="val">{formatSheets(month.sheets)}</div><div className="sub">en proyectos aprobados</div></div>{bars(month.series.sheets)}</div>
         <div className="gpanel kpi"><div><div className="lbl">Entregas pendientes</div><div className="val">{month.upcoming}</div><div className="sub" style={month.upcoming ? { color: 'var(--warn)' } : undefined}>{deliveries[0] ? `próxima: ${fmtDay(deliveries[0].date)}` : 'pon la fecha en Proyectos'}</div></div>{bars(month.series.upcoming)}</div>
       </section>
 

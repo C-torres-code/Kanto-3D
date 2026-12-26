@@ -2,7 +2,7 @@ import { machineParams, MACHINES, normalizePrices, TIERS } from './catalog';
 import { addHardware, buildModule, emptyHardware, moduleObstacles } from './geometry';
 import { optimize, type OptimizerPiece } from './optimizer';
 import type {
-  BackBoard, Board, BudgetLine, CabinetModule, CutMachine, CutPiece, EdgeType, HardwareCount, MaterialPlan, Part, Prices, Project, Settings, Tier, TierBudget, Warning,
+  BackBoard, Board, BudgetLine, CabinetModule, CutMachine, CutPiece, EdgeType, HalfSheet, HardwareCount, MaterialPlan, SheetLayout, Part, Prices, Project, Settings, Tier, TierBudget, Warning,
 } from './types';
 
 export interface Catalog {
@@ -160,7 +160,9 @@ function computeBudget(tier: Tier, plans: MaterialPlan[], catalog: Catalog, hw: 
   for (const plan of plans) {
     if (!plan.sheets.length) continue;
     const mat = plan.kind === 'back' ? findBack(catalog, plan.materialId) : findBoard(catalog, plan.materialId);
-    lines.push({ label: `Hojas ${plan.materialName}`, qty: plan.sheets.length, unit: 'hoja', unitPrice: mat.price, total: plan.sheets.length * mat.price });
+    const full = plan.sheets.filter((s) => !s.half).length, half = plan.sheets.length - full;
+    if (full) lines.push({ label: `Hojas ${plan.materialName}`, qty: full, unit: 'hoja', unitPrice: mat.price, total: full * mat.price });
+    if (half) { const hp = halfPrice(mat); lines.push({ label: `Media hoja ${plan.materialName}`, qty: half, unit: 'media hoja', unitPrice: hp, total: half * hp }); }
   }
   const rigidPrice = prices.edgeRigidPerMeter ?? 3500;
   if (edge.flexible > 0) lines.push({ label: edge.rigido > 0 ? 'Cubrecanto flexible (1 mm)' : 'Cubrecanto', qty: edge.flexible, unit: 'm', unitPrice: prices.edgePerMeter, total: Math.round(edge.flexible * prices.edgePerMeter) });
@@ -242,7 +244,9 @@ export function planCuts(cutPieces: CutPiece[], catalog: Catalog, project: Proje
     const label = isBack ? mat.name : `${(mat as Board).brand} ${mat.name} ${(mat as Board).thickness} mm`;
     // el fondo de 3 mm se corta con menos pérdida en la sierra; en la CNC siempre se come la fresa
     const kerf = isBack && !cnc ? Math.min(2, mp.kerf) : mp.kerf;
-    const plan = optimize(pcs, { sheetLength: mat.sheetLength, sheetWidth: mat.sheetWidth, kerf, trim: mp.trim, grain, grainDir: isBack ? 'largo' : (mat as Board).grainDir ?? 'largo', mode: cnc ? 'libre' : 'guillotina', stages: mp.stages }, matId, label, isBack ? 'back' : 'board');
+    const opts = { sheetLength: mat.sheetLength, sheetWidth: mat.sheetWidth, kerf, trim: mp.trim, grain, grainDir: isBack ? 'largo' as const : (mat as Board).grainDir ?? 'largo', mode: cnc ? 'libre' as const : 'guillotina' as const, stages: mp.stages };
+    const plan = optimize(pcs, opts, matId, label, isBack ? 'back' : 'board');
+    if (mat.half) useHalfSheet(plan, pcs, opts, mat.half);
     plan.machine = machine;
     plans.push(plan);
     for (const u of plan.unplaced) {
@@ -267,12 +271,12 @@ export function compareMachines(result: ProjectResult, catalog: Catalog, project
   return machines.map((machine) => {
     const { plans } = planCuts(result.cutPieces.map((c) => ({ ...c })), catalog, project, machine);
     const board = plans.filter((p) => p.kind === 'board');
-    const sheets = board.reduce((s, p) => s + p.sheets.length, 0);
+    const sheets = board.reduce((s, p) => s + sheetCount(p), 0);
     const area = board.reduce((s, p) => s + p.sheets.reduce((a, sh) => a + sh.sheetLength * sh.sheetWidth, 0), 0);
     const used = board.reduce((s, p) => s + p.sheets.reduce((a, sh) => a + sh.usedArea, 0), 0);
     return {
       machine, sheets,
-      backSheets: plans.filter((p) => p.kind === 'back').reduce((s, p) => s + p.sheets.length, 0),
+      backSheets: plans.filter((p) => p.kind === 'back').reduce((s, p) => s + sheetCount(p), 0),
       utilization: area ? used / area : 0,
       wasteM2: Math.round((area - used) / 1e4) / 100,
       cuts: board.reduce((s, p) => s + p.sheets.reduce((a, sh) => a + (sh.cuts?.length ?? 0), 0), 0),
@@ -312,4 +316,63 @@ function pieceShape(p: Part, swapped: boolean): { shape: [number, number][]; hol
     corners.forEach((c, i) => { if (i === ci) shape.push(onEdge(prev), [ix, iy], onEdge(next)); else shape.push(c); });
   }
   return { shape, hole };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Media hoja
+
+/** medidas de la media hoja (sheetLength sigue siendo el lado de la veta) */
+export function halfDims(mat: { sheetLength: number; sheetWidth: number }, cut: HalfSheet['cut']): [number, number] {
+  return cut === 'ancho' ? [Math.round(mat.sheetLength / 2), mat.sheetWidth] : [mat.sheetLength, Math.round(mat.sheetWidth / 2)];
+}
+export function halfPrice(mat: { price: number; half?: HalfSheet }): number {
+  return mat.half?.price && mat.half.price > 0 ? mat.half.price : Math.round(mat.price / 2);
+}
+/** hojas de un material, contando la media hoja como 0,5 */
+export function sheetCount(plan: MaterialPlan): number {
+  return plan.sheets.reduce((s, sh) => s + (sh.half ? 0.5 : 1), 0);
+}
+/** "4", "4½", "½" */
+export function formatSheets(n: number): string {
+  const whole = Math.floor(n + 1e-6), half = n - whole > 0.25;
+  return `${whole || !half ? whole : ''}${half ? '½' : ''}`;
+}
+
+/** Si las piezas de la última hoja caben en media hoja, esa hoja se compra como media. Primero se prueba con las piezas
+ *  de la última hoja; si no caben, se rearman las dos últimas hojas buscando que la segunda quede en media hoja. */
+function useHalfSheet(plan: MaterialPlan, pcs: OptimizerPiece[], opts: Parameters<typeof optimize>[1], half: HalfSheet) {
+  if (!plan.sheets.length || plan.unplaced.length) return;
+  const [hl, hw] = halfDims(opts, half.cut);
+  const byKey = new Map(pcs.map((p) => [p.key, p]));
+  const piecesOf = (sheets: SheetLayout[]): OptimizerPiece[] => {
+    const count = new Map<string, number>();
+    for (const sh of sheets) for (const pl of sh.placements) count.set(pl.pieceKey, (count.get(pl.pieceKey) ?? 0) + 1);
+    return [...count].map(([key, qty]) => ({ ...byKey.get(key)!, qty }));
+  };
+  const asHalf = (sh: SheetLayout, index: number): SheetLayout => ({ ...sh, index, half: true, sheetLength: hl, sheetWidth: hw, utilization: sh.usedArea / (hl * hw) });
+  const fits = (list: OptimizerPiece[]) => {
+    const r = optimize(list, { ...opts, sheetLength: hl, sheetWidth: hw }, plan.materialId, plan.materialName, plan.kind);
+    return r.sheets.length === 1 && !r.unplaced.length ? r.sheets[0] : null;
+  };
+  const n = plan.sheets.length;
+  const last = fits(piecesOf([plan.sheets[n - 1]]));
+  if (last) plan.sheets[n - 1] = asHalf(last, n - 1);
+  else if (n >= 2) {
+    // las dos últimas hojas: una completa lo más llena posible y el resto en media hoja
+    const two = piecesOf(plan.sheets.slice(n - 2));
+    const r = optimize(two, opts, plan.materialId, plan.materialName, plan.kind);
+    if (r.sheets.length === 2 && !r.unplaced.length) {
+      const h = fits(piecesOf([r.sheets[1]]));
+      if (h) plan.sheets.splice(n - 2, 2, { ...r.sheets[0], index: n - 2 }, asHalf(h, n - 1));
+    }
+  }
+  const area = plan.sheets.reduce((s, sh) => s + sh.sheetLength * sh.sheetWidth, 0);
+  plan.utilization = area ? plan.sheets.reduce((s, sh) => s + sh.usedArea, 0) / area : 0;
+}
+
+/** "1 hoja", "4 hojas", "4 hojas y media", "media hoja" */
+export function sheetsLabel(n: number): string {
+  const whole = Math.floor(n + 1e-6), half = n - whole > 0.25;
+  if (!whole) return half ? 'media hoja' : '0 hojas';
+  return `${whole} hoja${whole === 1 ? '' : 's'}${half ? ' y media' : ''}`;
 }

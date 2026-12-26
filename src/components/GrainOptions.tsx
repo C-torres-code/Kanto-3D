@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { computeProject, findBoard, formatMoney, type Project, type ProjectResult } from '../engine';
+import { computeProject, findBoard, formatMoney, sheetCount, sheetsLabel, type Project, type ProjectResult } from '../engine';
 import { useCatalog, useStore } from '../store';
 
 type Look = NonNullable<Project['grainLook']>;
@@ -21,7 +21,7 @@ export function GrainOptions({ project, result }: { project: Project; result: Pr
     const out: { look: Look; mode: Mode; sheets: number; total: number; tooBig: string[] }[] = [];
     for (const [look] of LOOKS) for (const [mode] of MODES) {
       const r = computeProject({ ...project, grainLook: look, grainMode: mode }, catalog);
-      const sheets = r.plans.filter((p) => p.kind === 'board').reduce((s, p) => s + p.sheets.length, 0);
+      const sheets = r.plans.filter((p) => p.kind === 'board').reduce((s, p) => s + sheetCount(p), 0);
       // piezas que no caben en la hoja con la veta en ese sentido: esa opción no se puede hacer
       const tooBig = [...new Set(r.plans.flatMap((p) => p.unplaced.map((u) => `${u.name} (${u.length}×${u.width})`)))];
       out.push({ look, mode, sheets, total: r.budgets[project.tier].total, tooBig });
@@ -42,9 +42,9 @@ export function GrainOptions({ project, result }: { project: Project; result: Pr
     <details className="card pad stack grain-box" style={{ boxShadow: 'none', gap: 8 }}>
       <summary>
         <b>Sentido de la veta</b>
-        <span className="muted small"> · {cur0 ? `${label(cur0)} · ${cur0.sheets} hoja${cur0.sheets === 1 ? '' : 's'}` : ''}</span>
+        <span className="muted small"> · {cur0 ? `${label(cur0)} · ${sheetsLabel(cur0.sheets)}` : ''}</span>
         {cur0 && cur0.tooBig.length > 0 && <span className="small" style={{ color: 'var(--err)', fontWeight: 700 }}> · no se puede cortar así</span>}
-        {cur0 && best && cur0 !== best && cur0.tooBig.length === 0 && <span className="small" style={{ color: 'var(--ok)', fontWeight: 700 }}> · hay una opción que ahorra {cur0.sheets - best.sheets} hoja{cur0.sheets - best.sheets === 1 ? '' : 's'}</span>}
+        {cur0 && best && cur0 !== best && cur0.tooBig.length === 0 && <span className="small" style={{ color: 'var(--ok)', fontWeight: 700 }}> · hay una opción que ahorra {sheetsLabel(cur0.sheets - best.sheets)}</span>}
       </summary>
       <span className="muted small">
         Elige con el cliente cómo quiere ver la veta. Las medidas del corte salen en ese sentido (largo = veta).
@@ -62,7 +62,7 @@ export function GrainOptions({ project, result }: { project: Project; result: Pr
               <span className="small" style={{ fontWeight: 700 }}>{label(o)}</span>
               {bad
                 ? <span className="small" style={{ color: 'var(--err)', fontWeight: 700 }}>No se puede: {o.tooBig.length === 1 ? 'una pieza es' : `${o.tooBig.length} piezas son`} más larga{o.tooBig.length === 1 ? '' : 's'} que la hoja en ese sentido ({o.tooBig[0]}{o.tooBig.length > 1 ? '…' : ''})</span>
-                : <b className="mono">{o.sheets} hoja{o.sheets === 1 ? '' : 's'} · {formatMoney(o.total, cur)}</b>}
+                : <b className="mono">{sheetsLabel(o.sheets)} · {formatMoney(o.total, cur)}</b>}
               {isBest && <span className="small" style={{ color: 'var(--ok, #1a7f37)', fontWeight: 700 }}>★ Mejor aprovechamiento</span>}
             </button>
           );

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { compareMachines, MACHINE_LABELS, type Project, type ProjectResult, type SheetLayout } from '../engine';
+import { compareMachines, formatSheets, MACHINE_LABELS, sheetCount, sheetsLabel, type Project, type ProjectResult, type SheetLayout } from '../engine';
 import { useCatalog, useStore } from '../store';
 
 const PALETTE = ['#F7D9C4', '#D8E7F5', '#DDEFD9', '#F3E3F7', '#FFF0C2', '#E1E1F7', '#F9DDE3', '#D9F2F0'];
@@ -45,8 +45,8 @@ export function CutPlan({ result, project }: { result: ProjectResult; project: P
             <tbody>
               {cmp.map((c) => (
                 <tr key={c.machine} style={c.machine === machine ? { fontWeight: 700 } : undefined}>
-                  <td>{MACHINE_LABELS[c.machine]}<div className="muted" style={{ fontWeight: 400, fontSize: 11 }}>{c.machine === 'cnc' ? 'sin orden de cortes' : `${c.cuts} cortes`}{c.backSheets ? ` · +${c.backSheets} de fondo` : ''}</div></td>
-                  <td className="n">{c.sheets}</td>
+                  <td>{MACHINE_LABELS[c.machine]}<div className="muted" style={{ fontWeight: 400, fontSize: 11 }}>{c.machine === 'cnc' ? 'sin orden de cortes' : `${c.cuts} cortes`}{c.backSheets ? ` · +${formatSheets(c.backSheets)} de fondo` : ''}</div></td>
+                  <td className="n">{formatSheets(c.sheets)}</td>
                   <td className="n">{Math.round(c.utilization * 100)}%</td>
                   <td className="n" style={{ whiteSpace: 'nowrap' }}>{c.wasteM2} m²</td>
                   <td>{c.machine === machine ? <span className="muted small">en uso</span> : <button className="btn sm" onClick={() => setSettings({ ...catalog.settings, machine: c.machine })}>Usar</button>}</td>
@@ -61,7 +61,7 @@ export function CutPlan({ result, project }: { result: ProjectResult; project: P
         <div key={plan.materialId}>
           <div className="row" style={{ marginBottom: 8 }}>
             <h3 className="grow">{plan.materialName}</h3>
-            <span className="badge accent">{plan.sheets.length} hoja{plan.sheets.length === 1 ? '' : 's'} · {Math.round(plan.utilization * 100)}%</span>
+            <span className="badge accent">{sheetsLabel(sheetCount(plan))} · {Math.round(plan.utilization * 100)}%</span>
           </div>
           {plan.sheets.map((s) => <Sheet key={s.index} s={s} total={plan.sheets.length} showCuts={saw && showCuts} />)}
           {plan.unplaced.length > 0 && <div className="alert error">Piezas que no caben en la hoja: {plan.unplaced.map((u) => `${u.name} ${u.length}×${u.width}`).join(', ')}</div>}
@@ -85,7 +85,7 @@ function Sheet({ s, total, showCuts, print = false }: { s: SheetLayout; total: n
   return (
     <div className="sheet">
       <div className="row small muted" style={{ marginBottom: 4 }}>
-        <b className="grow" style={{ color: 'var(--text)' }}>Hoja {s.index + 1} de {total}</b>
+        <b className="grow" style={{ color: 'var(--text)' }}>Hoja {s.index + 1} de {total}{s.half ? ' · Media hoja' : ''}</b>
         <span className="mono">{L} × {W} · {Math.round(s.utilization * 100)}% aprovechado</span>
       </div>
       <svg viewBox={`0 0 ${L} ${W}`}>
@@ -155,7 +155,7 @@ function Sheet({ s, total, showCuts, print = false }: { s: SheetLayout; total: n
 /** Planos de corte para imprimir: encabezado y una hoja por página, con su orden de cortes */
 function PlansPrint({ result, project, machine, saw }: { result: ProjectResult; project: Project; machine: string; saw: boolean }) {
   const today = new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
-  const total = result.plans.reduce((a, p) => a + p.sheets.length, 0);
+  const total = result.plans.reduce((a, p) => a + sheetCount(p), 0);
   return (
     <div className="print-only print-portal doc plans-print">
       <div className="doc-h">
@@ -166,14 +166,14 @@ function PlansPrint({ result, project, machine, saw }: { result: ProjectResult; 
         <div style={{ textAlign: 'right' }}>
           <div>{today}</div>
           <div>Máquina: <b>{machine}</b></div>
-          <div>{total} hoja{total === 1 ? '' : 's'} en total</div>
+          <div>{sheetsLabel(total)} en total</div>
         </div>
       </div>
       {result.plans.map((plan) => (
         <div key={plan.materialId}>
           {plan.sheets.map((s) => (
             <div key={s.index} className="plan-page">
-              <h3 style={{ margin: '0 0 6px' }}>{plan.materialName} · {plan.sheets.length} hoja{plan.sheets.length === 1 ? '' : 's'} · {Math.round(plan.utilization * 100)}% aprovechado</h3>
+              <h3 style={{ margin: '0 0 6px' }}>{plan.materialName} · {sheetsLabel(sheetCount(plan))} · {Math.round(plan.utilization * 100)}% aprovechado</h3>
               <Sheet s={s} total={plan.sheets.length} showCuts={saw} print />
             </div>
           ))}

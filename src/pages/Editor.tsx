@@ -9,7 +9,7 @@ import { Library } from '../components/Library';
 import { RoomEditor } from '../components/RoomEditor';
 import { ModuleEditor } from '../components/ModuleEditor';
 import { Warnings } from '../components/Warnings';
-import { COUNTERTOPS, computeProject, findBoard } from '../engine';
+import { COUNTERTOPS, computeProject, findBoard, formatSheets, sheetCount } from '../engine';
 import type { LightMode } from '../components/Viewer3D';
 import { useCatalog, useStore, type LibTab } from '../store';
 
@@ -87,7 +87,7 @@ export function Editor({ projectId, open: openTab }: { projectId: string; open?:
 
   const selected = project.modules.find((m) => m.id === selectedId) ?? null;
   const errors = result.warnings.filter((w) => w.level === 'error').length;
-  const boardSheets = result.plans.filter((p) => p.kind === 'board').reduce((s, p) => s + p.sheets.length, 0);
+  const boardSheets = result.plans.filter((p) => p.kind === 'board').reduce((s, p) => s + sheetCount(p), 0);
 
   return (
     <>
@@ -207,7 +207,7 @@ export function Editor({ projectId, open: openTab }: { projectId: string; open?:
           {project.modules.length > 0 && (
             <div className="stats">
               <div className="stat"><span>Piezas</span><b className="mono">{result.pieceCount}</b></div>
-              <div className="stat"><span>Hojas</span><b className="mono">{boardSheets}</b></div>
+              <div className="stat"><span>Hojas</span><b className="mono">{formatSheets(boardSheets)}</b></div>
               {result.edgeByType.flexible > 0 && result.edgeByType.rigido > 0 ? (<>
                 <div className="stat" title="Cubrecanto flexible de 1 mm"><span>C. Flexible</span><b className="mono">{result.edgeByType.flexible} m</b></div>
                 <div className="stat" title="Cubrecanto rígido de 3 mm"><span>C. Rígido</span><b className="mono">{result.edgeByType.rigido} m</b></div>

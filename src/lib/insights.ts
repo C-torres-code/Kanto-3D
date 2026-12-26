@@ -1,5 +1,5 @@
 // Datos del taller para el Inicio y Proyectos: totales, resumen del mes, cotizaciones por vencer, entregas.
-import { computeProject, type Catalog, type Project, type ProjectStatus } from '../engine';
+import { computeProject, sheetCount, type Catalog, type Project, type ProjectStatus } from '../engine';
 
 export type StatusGroup = 'borrador' | 'enviado' | 'aprobado' | 'produccion' | 'entregado' | 'cancelado';
 export const GROUP_LABEL: Record<StatusGroup, string> = { borrador: 'Borrador', enviado: 'Enviado', aprobado: 'Aprobado', produccion: 'En producción', entregado: 'Entregado', cancelado: 'Cancelado' };
@@ -24,7 +24,7 @@ export function figures(p: Project, catalog: Catalog): ProjectFigures {
   let fig: ProjectFigures = { total: 0, sheets: 0, pieces: 0, linear: 0 };
   if (p.modules.length) {
     const r = computeProject(p, catalog);
-    fig = { total: r.budgets[p.tier].total, sheets: r.plans.filter((x) => x.kind === 'board').reduce((s, x) => s + x.sheets.length, 0), pieces: r.pieceCount, linear: r.finishes.linearMeters };
+    fig = { total: r.budgets[p.tier].total, sheets: r.plans.filter((x) => x.kind === 'board').reduce((s, x) => s + sheetCount(x), 0), pieces: r.pieceCount, linear: r.finishes.linearMeters };
   }
   cache.set(p, { c: catalog, fig });
   return fig;

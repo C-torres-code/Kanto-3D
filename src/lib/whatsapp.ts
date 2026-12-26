@@ -1,5 +1,5 @@
 import { contactLine, idLines, termLines } from './workshop-info';
-import { edgeLabel, findBack, findBoard, formatMoney, TIER_LABELS, type Catalog, type Project, type ProjectResult, type Tier, type Workshop } from '../engine';
+import { edgeLabel, findBack, findBoard, formatMoney, sheetCount, sheetsLabel, TIER_LABELS, type Catalog, type Project, type ProjectResult, type Tier, type Workshop } from '../engine';
 
 export function normalizePhone(phone: string): string {
   const d = phone.replace(/\D/g, '');
@@ -29,7 +29,7 @@ export function cutListText(project: Project, result: ProjectResult, catalog: Ca
   for (const [matId, pieces] of byMat) {
     const plan = result.plans.find((p) => p.materialId === matId);
     lines.push('');
-    lines.push(`*${materialName(catalog, matId)}* — ${plan?.sheets.length ?? '?'} hoja(s)`);
+    lines.push(`*${materialName(catalog, matId)}* — ${plan ? sheetsLabel(sheetCount(plan)) : '?'}`);
     // agrupar piezas iguales entre muebles
     const merged = new Map<string, { qty: number; length: number; width: number; edges: string; names: Set<string> }>();
     for (const p of pieces) {

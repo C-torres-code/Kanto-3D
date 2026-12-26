@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { assemblySteps, edgeLabel, machineParams, smallPieces, type Project, type ProjectResult } from '../engine';
+import { assemblySteps, edgeLabel, machineParams, sheetCount, sheetsLabel, smallPieces, type Project, type ProjectResult } from '../engine';
 import { centerCsv, downloadText } from '../lib/cutExport';
 import { cutListText, materialName, openWhatsApp } from '../lib/whatsapp';
 import { useCatalog, useStore } from '../store';
@@ -133,7 +133,7 @@ function SupplierPrint({ project, result }: { project: Project; result: ProjectR
           <section key={matId} className="sup-mat">
             <h2>{materialName(catalog, matId)}</h2>
             <div style={{ fontSize: 12, marginBottom: 4 }}>
-              {plan ? `${plan.sheets.length} hoja(s)` : ''}{board ? ` de ${board.sheetLength} × ${board.sheetWidth} mm` : ''}
+              {plan ? sheetsLabel(sheetCount(plan)) : ''}{board ? ` de ${board.sheetLength} × ${board.sheetWidth} mm` : ''}{plan?.sheets.some((x) => x.half) ? (() => { const h = plan.sheets.find((x) => x.half)!; return ` (la media hoja de ${h.sheetLength} × ${h.sheetWidth} mm)`; })() : ''}
               {grain ? ` · con veta ${(board!.grainDir ?? 'largo') === 'largo' ? 'a lo largo' : 'a lo ancho'} de la hoja` : isBack ? '' : ' · sin veta (se pueden girar)'}
               {` · ${total} piezas`}
             </div>

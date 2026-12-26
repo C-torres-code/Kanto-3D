@@ -1,6 +1,7 @@
 import { contactLine, idLines, termLines } from '../lib/workshop-info';
 import { findBoard, formatMoney, TIERS, TIER_DESCRIPTIONS, TIER_LABELS, type Project, type ProjectResult, type ProjectStatus, type Tier } from '../engine';
 import { useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { budgetText, openWhatsApp } from '../lib/whatsapp';
 import { NumField } from './fields';
 import { ShareDialog } from './ShareDialog';
@@ -16,6 +17,15 @@ export function Budget({ project, result }: { project: Project; result: ProjectR
   const tier = project.tier;
   const b = result.budgets[tier];
   const [shareOpen, setShareOpen] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const printBudget = () => {
+    // la cotización se imprime fuera de los paneles con scroll (si no, sale la hoja en blanco)
+    flushSync(() => setPrinting(true));
+    document.body.classList.add('print-portal-on');
+    window.print();
+    document.body.classList.remove('print-portal-on');
+    setPrinting(false);
+  };
   const cr = project.clientResponse;
   const setClient = (patch: Partial<Project['client']>) => update(project.id, { client: { ...project.client, ...patch } });
 
@@ -85,7 +95,7 @@ export function Budget({ project, result }: { project: Project; result: ProjectR
 
       <button className="btn whatsapp block" disabled={!project.client.phone} onClick={send}>Enviar presupuesto por WhatsApp</button>
       <div className="row">
-        <button className="btn grow" onClick={() => window.print()}>Descargar PDF / imprimir</button>
+        <button className="btn grow" onClick={printBudget}>Descargar PDF / imprimir</button>
         <button className="btn grow" onClick={() => setShareOpen(true)}>{project.share ? 'Enlace 3D cliente ✓' : 'Enlace 3D cliente'} <span className="badge accent">Pro</span></button>
       </div>
 
@@ -110,7 +120,7 @@ export function Budget({ project, result }: { project: Project; result: ProjectR
         </table>
       </details>
 
-      <PrintDoc project={project} result={result} tier={tier} />
+      {printing && createPortal(<PrintDoc project={project} result={result} tier={tier} />, document.body)}
       {shareOpen && <ShareDialog project={project} onClose={() => setShareOpen(false)} />}
     </div>
   );
@@ -123,7 +133,7 @@ function PrintDoc({ project, result, tier }: { project: Project; result: Project
   const b = result.budgets[tier];
   const today = new Date().toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' });
   return (
-    <div className="print-only doc">
+    <div className="print-only print-portal doc">
       <div className="doc-h">
         <div>
           {workshop.logoDataUrl && <img src={workshop.logoDataUrl} alt="" style={{ height: 48, marginBottom: 6 }} />}

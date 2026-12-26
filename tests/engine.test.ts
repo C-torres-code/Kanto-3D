@@ -1518,3 +1518,29 @@ test('maletero partido, maletero de solo frente en travesaño y corredizas sin p
     assert.ok(pc.filter((q) => q.name === 'Divisor').every((q) => Math.abs(q.pos[1] - Math.max(0, c.plinth)) < 0.5), 'divisores hasta la base');
   }
 });
+
+test('media hoja: si la última hoja cabe en media, se compra media (a lo ancho o a lo largo)', () => {
+  const p = { ...newProject('m'), modules: [tpl('bajo-2p'), tpl('bajo-cajonera')] };
+  const b0 = catalog.boards.find((b) => b.id === p.modules[0].boardId)!;
+  const full = computeProject(p, catalog);
+  const pf = full.plans.find((x) => x.kind === 'board')!;
+  for (const cut of ['ancho', 'largo'] as const) {
+    const cat = { ...catalog, boards: catalog.boards.map((b) => (b.id === b0.id ? { ...b, half: { cut } } : b)) };
+    const r = computeProject(p, cat);
+    const pl = r.plans.find((x) => x.kind === 'board')!;
+    const halves = pl.sheets.filter((s) => s.half);
+    assert.ok(halves.length <= 1);
+    if (halves.length) {
+      const h = halves[0];
+      assert.deepEqual([h.sheetLength, h.sheetWidth], cut === 'ancho' ? [b0.sheetLength / 2, b0.sheetWidth] : [b0.sheetLength, b0.sheetWidth / 2]);
+      assert.ok(h.placements.every((q) => q.x + q.w <= h.sheetLength && q.y + q.h <= h.sheetWidth), 'cabe en la media hoja');
+      assert.equal(pl.sheets.reduce((s, x) => s + x.placements.length, 0), pf.sheets.reduce((s, x) => s + x.placements.length, 0), 'todas las piezas');
+      const line = r.budgets.estandar.lines.find((l) => l.label.startsWith('Media hoja'))!;
+      assert.equal(line.unitPrice, Math.round(b0.price / 2));
+      assert.ok(r.budgets.estandar.total < full.budgets.estandar.total, 'sale más económico');
+    }
+  }
+  // al menos una de las dos formas da media hoja en este proyecto
+  const anyHalf = (['ancho', 'largo'] as const).some((cut) => computeProject(p, { ...catalog, boards: catalog.boards.map((b) => (b.id === b0.id ? { ...b, half: { cut } } : b)) }).plans.some((x) => x.sheets.some((s) => s.half)));
+  assert.ok(anyHalf);
+});

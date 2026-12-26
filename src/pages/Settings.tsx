@@ -1,5 +1,5 @@
 import { NumField } from '../components/fields';
-import { HARDWARE_TIERS, MACHINE_LABELS, MACHINES, TIER_LABELS, machineParams, uid, type Board, type CutMachine, type HardwarePrices, type HardwareTier, type MachineParams } from '../engine';
+import { HARDWARE_TIERS, MACHINE_LABELS, MACHINES, TIER_LABELS, halfDims, machineParams, uid, type Board, type HalfSheet, type CutMachine, type HardwarePrices, type HardwareTier, type MachineParams } from '../engine';
 import { useStore } from '../store';
 
 export function SettingsPage() {
@@ -66,10 +66,10 @@ export function SettingsPage() {
         <div className="row"><h2 className="grow">Melaminas</h2>
           <button className="btn sm" onClick={() => s.setBoards([...boards, { id: uid('b'), brand: 'Otra', name: 'Nuevo color', color: '#cccccc', pattern: 'liso', thickness: 18, sheetLength: 2440, sheetWidth: 1830, grain: false, rh: false, price: 250000 }])}>＋ Agregar color</button>
         </div>
-        <p className="muted small" style={{ margin: 0 }}>Precios de ejemplo: cámbialos por los de tu distribuidor. "Veta" evita que el optimizador gire las piezas; "Sentido de la veta" dice si corre a lo largo o a lo ancho de la hoja, y el largo de cada pieza se corta en ese sentido. 💧 RH = resistente a la humedad.</p>
+        <p className="muted small" style={{ margin: 0 }}>Media hoja: si tu distribuidor la vende, márcala y escoge cómo la corta. Si las piezas de la última hoja caben en media hoja, el plano y el presupuesto la cuentan como media (su precio, si lo dejas en auto, es la mitad). Precios de ejemplo: cámbialos por los de tu distribuidor. "Veta" evita que el optimizador gire las piezas; "Sentido de la veta" dice si corre a lo largo o a lo ancho de la hoja, y el largo de cada pieza se corta en ese sentido. 💧 RH = resistente a la humedad.</p>
         <div style={{ overflowX: 'auto' }}>
           <table className="tbl" style={{ minWidth: 980 }}>
-            <thead><tr><th>Color</th><th>Marca</th><th>Nombre</th><th>Espesor</th><th>Hoja (largo × ancho)</th><th>Veta</th><th>Sentido de la veta</th><th>RH</th><th>Precio hoja</th><th /></tr></thead>
+            <thead><tr><th>Color</th><th>Marca</th><th>Nombre</th><th>Espesor</th><th>Hoja (largo × ancho)</th><th>Veta</th><th>Sentido de la veta</th><th>RH</th><th>Precio hoja</th><th>Media hoja</th><th /></tr></thead>
             <tbody>
               {boards.map((b) => (
                 <tr key={b.id}>
@@ -86,6 +86,7 @@ export function SettingsPage() {
                   ) : <span className="muted small">—</span>}</td>
                   <td><input type="checkbox" checked={b.rh} onChange={(e) => setBoard(b.id, { rh: e.target.checked })} /></td>
                   <td style={{ width: 120 }}><NumField value={b.price} max={10000000} onChange={(v) => setBoard(b.id, { price: v as number })} /></td>
+                  <td style={{ minWidth: 220 }}><HalfSheetField mat={b} onChange={(half) => setBoard(b.id, { half })} /></td>
                   <td><button className="iconbtn" disabled={boards.length <= 1} onClick={() => s.setBoards(boards.filter((x) => x.id !== b.id))}>✕</button></td>
                 </tr>
               ))}
@@ -99,6 +100,7 @@ export function SettingsPage() {
             <div key={b.id} className="row">
               <input className="input grow" value={b.name} onChange={(e) => s.setBacks(backs.map((x) => (x.id === b.id ? { ...x, name: e.target.value } : x)))} />
               <div style={{ width: 120 }}><NumField value={b.price} max={1000000} onChange={(v) => s.setBacks(backs.map((x) => (x.id === b.id ? { ...x, price: v as number } : x)))} /></div>
+              <div style={{ minWidth: 220 }}><HalfSheetField mat={b} onChange={(half) => s.setBacks(backs.map((x) => (x.id === b.id ? { ...x, half } : x)))} /></div>
             </div>
           ))}
         </div>
@@ -236,5 +238,24 @@ function MachineSettings() {
         </>)}
       </div>
     </section>
+  );
+}
+
+/** media hoja: se vende o no, cómo la corta el distribuidor y su precio */
+function HalfSheetField({ mat, onChange }: { mat: { sheetLength: number; sheetWidth: number; price: number; half?: HalfSheet }; onChange: (half: HalfSheet | undefined) => void }) {
+  const h = mat.half;
+  const [al, aw] = halfDims(mat, 'ancho');
+  const [ll, lw] = halfDims(mat, 'largo');
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <label className="check small"><input type="checkbox" checked={!!h} onChange={(e) => onChange(e.target.checked ? { cut: 'ancho' } : undefined)} /> Se vende media hoja</label>
+      {h && (<>
+        <select className="input" value={h.cut} onChange={(e) => onChange({ ...h, cut: e.target.value as HalfSheet['cut'] })}>
+          <option value="ancho">Cortada a lo ancho ({al} × {aw})</option>
+          <option value="largo">Cortada a lo largo ({ll} × {lw})</option>
+        </select>
+        <NumField value={h.price ?? 'auto'} allowAuto max={10000000} suffix={`auto: ${Math.round(mat.price / 2)}`} onChange={(v) => onChange({ ...h, price: v === 'auto' ? undefined : (v as number) })} />
+      </>)}
+    </div>
   );
 }
