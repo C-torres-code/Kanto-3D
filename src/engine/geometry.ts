@@ -610,13 +610,16 @@ function buildModuleRaw(m: CabinetModule, board: Board, back: BackBoard, setting
   if (m.kind === 'closet' && !m.corner && (m.sliding ?? 0) > 0 && m.builtIn?.floorRail) {
     const fd = Math.min(Dc, Math.max(40, m.builtIn.frame ?? BUILTIN_FRAME));
     for (let i = parts.length - 1; i >= 0; i--) if (parts[i].role === 'piso') parts.splice(i, 1);
+    const rail = add('travesano', 'Travesaño del piso (para los rieles de las corredizas)', [W, t, fd], [0, yb, D - fd], 'board', { length: W, width: fd, edges: { l1: true, l2: false, a1: true, a2: true } });
     for (const p of parts) {
       if (!(p.role === 'lateral' || p.role === 'divisor') || Math.abs(p.pos[1] - y0) > 1) continue;
+      // los marcos (angostos, al frente) se apoyan encima del travesaño; lo demás baja hasta la base con un destaje sobre el travesaño
+      if (p.pos[2] >= rail.pos[2] - 0.5) continue;
       p.pos = [p.pos[0], p.pos[1] - t, p.pos[2]];
       p.size = [p.size[0], p.size[1] + t, p.size[2]];
       if (p.cut) p.cut = { ...p.cut, length: p.cut.length + t };
+      addCutout(p, { pos: [p.pos[0] - 0.5, yb - 1, rail.pos[2]], size: [p.size[0] + 1, t + 1, fd + 1] }, 'para el travesaño del piso');
     }
-    add('travesano', 'Travesaño del piso (para los rieles de las corredizas)', [W, t, fd], [0, yb, D - fd], 'board', { length: W, width: fd, edges: { l1: true, l2: false, a1: true, a2: true } });
   }
   if (m.obstacles?.length) applyObstacles(m, parts, t, bt, y0, Hi, warn, () => `${m.id}-${n++}`);
   return { parts, hardware: hw, warnings };
@@ -1081,7 +1084,9 @@ export function trunkModule(m: CabinetModule): { tm: CabinetModule; y: number } 
   if (!hasTrunk(m)) return null;
   const tr = m.trunk!;
   const legacyDoors = !tr.divisions && tr.doors ? Math.round(tr.doors) : 0;
-  const n = tr.divisions && tr.divisions > 0 ? Math.round(tr.divisions) : legacyDoors || (tr.dividers === false ? 1 : 0);
+  // solo frente: las divisiones son los espacios entre travesaños del medio (repartidos a la misma distancia)
+  const n = tr.mode === 'frente' ? Math.max(0, Math.round(tr.posts ?? Math.max(0, m.columns.length - 1))) + 1
+    : tr.divisions && tr.divisions > 0 ? Math.round(tr.divisions) : legacyDoors || (tr.dividers === false ? 1 : 0);
   const widths: (number | 'auto')[] = n ? Array.from({ length: n }, () => 'auto' as const) : m.columns.length ? m.columns.map((c) => c.width) : ['auto'];
   const type = tr.doorType ?? 'batiente';
   const open = !!tr.open;
@@ -1096,7 +1101,7 @@ export function trunkModule(m: CabinetModule): { tm: CabinetModule; y: number } 
   const leaves = Math.max(2, tr.leaves ?? Math.ceil(m.width / 1000));
   const tm: CabinetModule = {
     ...m, id: `${m.id}-mal`, height: tr.height, plinth: 0, trunk: undefined, obstacles: undefined, columns,
-    builtIn: m.builtIn && { ...m.builtIn, floorRail: undefined, setback: undefined },
+    builtIn: tr.mode === 'caja' ? undefined : m.builtIn && { ...m.builtIn, floorRail: undefined, setback: undefined },
     sliding: !open && type === 'corrediza' ? leaves : 0,
     slidingMount: m.slidingMount ?? 'externa',
     ...(!open && type === 'corrediza' && leaves % 2 === 1 ? { slidingCenter: m.slidingCenter ?? 'derecha' } : {}),
@@ -1112,9 +1117,9 @@ function buildWithTrunk(m: CabinetModule, board: Board, back: BackBoard, setting
   const mh = tr.height;
   const H = m.height, W = m.width, t = board.thickness;
   const mode = tr.mode ?? 'corrido';
-  const aparte = mode === 'aparte';
+  const aparte = mode === 'aparte' || mode === 'caja';
   const lower = buildModule({ ...m, height: H - mh, trunk: undefined }, board, back, settings);
-  if (mode === 'frente') return trunkFront(m, lower, board, settings);
+  if (mode === 'frente') return trunkFront(m, lower, board, back, settings);
   const parts = lower.parts;
   const warnings = lower.warnings;
   const warn = (level: Warning['level'], message: string) => warnings.push({ level, moduleName: m.name, message });
@@ -1208,6 +1213,14 @@ function buildWithSetback(m: CabinetModule, s: number, board: Board, back: BackB
     }
     // los destajes para el marco se rehacen: el marco se adelantó y un entrepaño retirado puede ya no tocarlo
     const frames = b.parts.filter((p) => /Marco a la pared/.test(p.name));
+    const rail = b.parts.find((p) => /Travesaño del piso/.test(p.name));
+    for (const p of b.parts) {
+      if (!p.cutouts?.length || !/para el travesaño del piso/.test(p.name)) continue;
+      p.cutouts = p.cutouts.filter((c) => !(c.pos[2] + c.size[2] >= Ds - 0.5 && c.pos[1] <= (rail?.pos[1] ?? 0) + 1));
+      p.name = p.name.replace(/; destaje [^;)]*para el travesaño del piso/g, '').replace(/ \(destaje [^;)]*para el travesaño del piso\)/g, '').replace(/\(destaje [^;)]*para el travesaño del piso; /g, '(');
+      if (!p.cutouts.length) delete p.cutouts;
+      if (rail) addCutout(p, { pos: [p.pos[0] - 0.5, rail.pos[1] - 1, rail.pos[2]], size: [p.size[0] + 1, rail.size[1] + 1, rail.size[2] + 1] }, 'para el travesaño del piso');
+    }
     for (const p of b.parts) {
       if (!p.cutouts?.length || !/para el marco/.test(p.name)) continue;
       p.cutouts = p.cutouts.filter((c) => !(c.pos[2] + c.size[2] >= Ds - 0.5 && (c.pos[0] <= t + 1 || c.pos[0] + c.size[0] >= m.width - t - 1)));
@@ -1222,7 +1235,7 @@ function buildWithSetback(m: CabinetModule, s: number, board: Board, back: BackB
 
 /** Maletero de solo frente: sobre el techo del cuerpo (que hace de piso del maletero, de lado a lado) van los marcos
  *  de los lados, un travesaño al frente arriba del mismo ancho del marco y, si se quieren, travesaños del medio. */
-function trunkFront(m: CabinetModule, lower: ModuleBuild, board: Board, settings: Settings): ModuleBuild {
+function trunkFront(m: CabinetModule, lower: ModuleBuild, board: Board, back: BackBoard, settings: Settings): ModuleBuild {
   const tr = m.trunk!;
   const H = m.height, W = m.width, D = m.depth, t = board.thickness;
   const yTop = H - tr.height;
@@ -1237,13 +1250,26 @@ function trunkFront(m: CabinetModule, lower: ModuleBuild, board: Board, settings
   // marcos de los lados
   add('lateral', 'Marco del maletero (lado izquierdo)', [t, ph, fd], [0, yTop, D - fd], { length: ph, width: fd, edges: E(true) });
   add('lateral', 'Marco del maletero (lado derecho)', [t, ph, fd], [W - t, yTop, D - fd], { length: ph, width: fd, edges: E(true) });
+  // travesaños del medio: repartidos a la misma distancia (uno solo, al centro); se arma el maletero como mueble
+  // para sacar sus puertas (normales, corredizas o abatibles) y dónde quedan sus divisores
+  const { tm } = trunkModule(m)!;
+  const top = buildModule(tm, board, back, settings);
+  const postX = [...new Set(top.parts.filter((p) => p.role === 'divisor' && /^Divisor/.test(p.name)).map((p) => p.pos[0]))].sort((a, b) => a - b);
   // travesaño del frente arriba (de lado a lado; si no sale de la hoja, en tramos)
-  const divX = [...new Set(lower.parts.filter((p) => p.role === 'divisor' && p.pos[1] < yTop).map((p) => p.pos[0]))].sort((a, b) => a - b);
-  const np = tr.posts === undefined ? divX.length : Math.max(0, Math.round(tr.posts));
-  const postX = np === divX.length ? divX : Array.from({ length: np }, (_, i) => ((i + 1) * W) / (np + 1) - t / 2);
   const spans = W > maxLen ? splitSpan(0, W, postX.map((x) => x + t / 2), maxLen) : [[0, W] as [number, number]];
   for (const [a, b] of spans) add('travesano', 'Travesaño del frente del maletero', [b - a, t, fd], [a, H - t, D - fd], { length: b - a, width: fd, edges: { l1: true, l2: false, a1: a <= 0.5, a2: b >= W - 0.5 } });
-  // travesaños del medio
   for (const x of postX) add('divisor', 'Travesaño del medio del maletero', [t, ph, fd], [x, yTop, D - fd], { length: ph, width: fd, edges: E(true) });
-  return lower;
+  // puertas del maletero
+  let hw = lower.hardware;
+  const doors = top.parts.filter((p) => p.role === 'puerta' || p.role === 'corrediza');
+  if (doors.length) {
+    for (const p of doors) {
+      const q: Part = { ...p, moduleId: m.id, id: `${m.id}-${n++}`, pos: [p.pos[0], p.pos[1] + yTop, p.pos[2]] };
+      if (q.group?.pivot) q.group = { ...q.group, pivot: [q.group.pivot[0], q.group.pivot[1] + yTop, q.group.pivot[2]] };
+      if (!/maletero/i.test(q.name)) q.name = `${q.name} del maletero`;
+      parts.push(q);
+    }
+    hw = addHardware(hw, { ...top.hardware, shelfSupports: 0, legs: 0, screws: 0, rails: 0 });
+  }
+  return { ...lower, hardware: hw };
 }

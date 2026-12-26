@@ -459,27 +459,25 @@ function BuiltInOptions({ m, set }: { m: CabinetModule; set: (patch: Partial<Cab
           <span>Maletero arriba</span>
           <select className="input" value={tr ? tr.mode ?? 'corrido' : 'no'} onChange={(e) => {
             const v = e.target.value;
-            set({ trunk: v === 'no' ? undefined : { height: tr?.height ?? 450, ...tr, mode: v as NonNullable<CabinetModule['trunk']>['mode'] } });
+            // el de solo frente empieza abierto (sin puertas), como el de la foto de referencia
+            set({ trunk: v === 'no' ? undefined : { height: tr?.height ?? 450, ...tr, mode: v as NonNullable<CabinetModule['trunk']>['mode'], ...(v === 'frente' && tr?.mode !== 'frente' ? { open: true } : {}) } });
           }}>
             <option value="no">Sin maletero</option>
             <option value="corrido">Corrido (los laterales suben)</option>
             <option value="partido">Partido (el piso va de lado a lado y encima siguen los marcos)</option>
             <option value="aparte">Aparte (caja independiente encima)</option>
+            <option value="caja">Caja completa (piso, techo y laterales de frente a fondo)</option>
             <option value="frente">Solo frente en travesaño (abierto)</option>
           </select>
         </label>
-        {tr && tr.mode === 'frente' && (
+        {tr && (<>
           <div className="grid2">
             <NumField label="Alto del maletero" suffix="mm" value={tr.height} min={150} max={1000} onChange={(v) => setTr({ height: v as number })} />
-            <NumField label="Travesaños del medio" suffix={`auto: ${Math.max(0, m.columns.length - 1)} (uno por divisor)`} value={tr.posts ?? 'auto'} allowAuto min={0} max={10}
-              onChange={(v) => setTr({ posts: v === 'auto' ? undefined : (v as number) })} />
-          </div>
-        )}
-        {tr && tr.mode !== 'frente' && (<>
-          <div className="grid2">
-            <NumField label="Alto del maletero" suffix="mm" value={tr.height} min={150} max={1000} onChange={(v) => setTr({ height: v as number })} />
-            <NumField label="Divisiones del maletero" suffix={`auto: ${m.columns.length || 1} (como abajo)`} value={tr.divisions ?? 'auto'} allowAuto min={1} max={10}
-              onChange={(v) => setTr({ divisions: v === 'auto' ? undefined : (v as number), doors: undefined, dividers: undefined })} />
+            {tr.mode === 'frente'
+              ? <NumField label="Travesaños del medio" suffix={`auto: ${Math.max(0, m.columns.length - 1)} · repartidos a la misma distancia`} value={tr.posts ?? 'auto'} allowAuto min={0} max={10}
+                  onChange={(v) => setTr({ posts: v === 'auto' ? undefined : (v as number) })} />
+              : <NumField label="Divisiones del maletero" suffix={`auto: ${m.columns.length || 1} (como abajo)`} value={tr.divisions ?? 'auto'} allowAuto min={1} max={10}
+                  onChange={(v) => setTr({ divisions: v === 'auto' ? undefined : (v as number), doors: undefined, dividers: undefined })} />}
           </div>
           <label className="field">
             <span>Puertas del maletero</span>
@@ -506,7 +504,7 @@ function BuiltInOptions({ m, set }: { m: CabinetModule; set: (patch: Partial<Cab
             {doorType === 'corrediza' && (
               <NumField label="Hojas corredizas" suffix={`auto: ${Math.max(2, Math.ceil(m.width / 1000))}`} value={tr.leaves ?? 'auto'} allowAuto min={2} max={6} onChange={(v) => setTr({ leaves: v === 'auto' ? undefined : (v as number) })} />
             )}
-            <label className="check"><input type="checkbox" checked={!!tr.shelf} onChange={(e) => setTr({ shelf: e.target.checked || undefined })} /> Entrepaño adentro del maletero</label>
+            {tr.mode !== 'frente' && <label className="check"><input type="checkbox" checked={!!tr.shelf} onChange={(e) => setTr({ shelf: e.target.checked || undefined })} /> Entrepaño adentro del maletero</label>}
           </div>
         </>)}
       </div>

@@ -1474,16 +1474,35 @@ test('maletero partido, maletero de solo frente en travesaño y corredizas sin p
   assert.ok(Math.abs(hi.pos[1] - yTop) < 0.5 && Math.abs(hi.pos[1] + hi.size[1] - (base.height - t)) < 0.5, 'el de arriba va del piso al techo del maletero');
   const pm = pp.filter((q) => q.role === 'techo' && q.pos[1] < yTop);
   assert.ok(pm.some((q) => q.pos[0] < 0.5) && pm.some((q) => q.pos[0] + q.size[0] > base.width - 0.5), 'piso del maletero de lado a lado');
-  // frente en travesaño
-  const fr = buildModule({ ...base, trunk: { height: 450, mode: 'frente' } }, board, back, DEFAULT_SETTINGS).parts;
+  // frente en travesaño (abierto)
+  const fr = buildModule({ ...base, trunk: { height: 450, mode: 'frente', open: true } }, board, back, DEFAULT_SETTINGS).parts;
   const rail = fr.filter((q) => q.name === 'Travesaño del frente del maletero');
   assert.equal(rail.length, 1);
   assert.equal(rail[0].size[2], 100, 'del ancho del marco');
   assert.ok(Math.abs(rail[0].pos[1] - (base.height - t)) < 0.5);
   assert.equal(fr.filter((q) => q.name === 'Travesaño del medio del maletero').length, 2, 'por defecto, uno por divisor');
   assert.ok(!fr.some((q) => q.pos[1] >= yTop && (q.role === 'puerta' || q.role === 'techo')), 'sin puertas ni techo');
-  assert.equal(buildModule({ ...base, trunk: { height: 450, mode: 'frente', posts: 0 } }, board, back, DEFAULT_SETTINGS).parts.filter((q) => q.name === 'Travesaño del medio del maletero').length, 0);
-  assert.equal(buildModule({ ...base, trunk: { height: 450, mode: 'frente', posts: 1 } }, board, back, DEFAULT_SETTINGS).parts.filter((q) => q.name === 'Travesaño del medio del maletero').length, 1);
+  const posts = (k: number) => buildModule({ ...base, trunk: { height: 450, mode: 'frente', open: true, posts: k } }, board, back, DEFAULT_SETTINGS).parts.filter((q) => q.name === 'Travesaño del medio del maletero').map((q) => q.pos[0]).sort((a, b) => a - b);
+  assert.equal(posts(0).length, 0);
+  assert.ok(Math.abs(posts(1)[0] + t / 2 - base.width / 2) < 0.5, 'uno solo: al centro');
+  const p3 = posts(3);
+  const gaps = [p3[0] - t, p3[1] - p3[0] - t, p3[2] - p3[1] - t, base.width - t - p3[2] - t];
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1, 'repartidos a la misma distancia');
+  // frente en travesaño con puertas
+  const fd = buildModule({ ...base, trunk: { height: 450, mode: 'frente', posts: 1 } }, board, back, DEFAULT_SETTINGS);
+  const tdoors = fd.parts.filter((q) => q.role === 'puerta' && q.pos[1] >= yTop);
+  assert.ok(tdoors.length >= 2, 'puertas normales');
+  assert.ok(tdoors.every((d) => d.pos[0] + d.size[0] <= base.width / 2 + 1 || d.pos[0] >= base.width / 2 - 1), 'no tapan el travesaño del medio por la mitad');
+  const fa = buildModule({ ...base, trunk: { height: 450, mode: 'frente', doorType: 'abatible' } }, board, back, DEFAULT_SETTINGS);
+  assert.ok(fa.hardware.gasPistons > 0);
+  const fs = buildModule({ ...base, trunk: { height: 450, mode: 'frente', doorType: 'corrediza' } }, board, back, DEFAULT_SETTINGS);
+  assert.ok(fs.parts.some((q) => q.role === 'corrediza' && q.pos[1] >= yTop));
+  // caja completa: laterales de frente a fondo aunque haya pared
+  const cj = buildModule({ ...base, trunk: { height: 450, mode: 'caja' } }, board, back, DEFAULT_SETTINGS).parts;
+  const cl = cj.filter((q) => q.role === 'lateral' && q.pos[1] >= yTop);
+  assert.equal(cl.length, 2);
+  assert.ok(cl.every((q) => q.size[2] > 400 && !/Marco/.test(q.name)), 'laterales completos');
+  assert.ok(cj.some((q) => q.role === 'piso' && q.pos[1] >= yTop - 0.5) && cj.some((q) => q.role === 'techo' && q.pos[1] > yTop));
   // corredizas sin piso
   const c = tpl('emp-corredizas');
   for (const setback of [undefined, 100]) {
@@ -1492,6 +1511,10 @@ test('maletero partido, maletero de solo frente en travesaño y corredizas sin p
     const tr = pc.filter((q) => /Travesaño del piso/.test(q.name));
     assert.equal(tr.length, 1);
     assert.ok(Math.abs(tr[0].pos[2] + tr[0].size[2] - c.depth) < 0.5, 'al frente');
+    // nada se monta sobre el travesaño del piso: los marcos van encima y lo demás tiene destaje
+    const boxes = (q: typeof tr[0]) => partBoxes(q);
+    const inter = (a: { pos: number[]; size: number[] }, b: { pos: number[]; size: number[] }) => [0, 1, 2].every((k) => Math.min(a.pos[k] + a.size[k], b.pos[k] + b.size[k]) - Math.max(a.pos[k], b.pos[k]) > 0.5);
+    for (const q of pc.filter((x) => x.role === 'lateral' || x.role === 'divisor')) assert.ok(!boxes(q).some((bx) => inter(bx, tr[0])), `${q.name} no se monta sobre el travesaño`);
     assert.ok(pc.filter((q) => q.name === 'Divisor').every((q) => Math.abs(q.pos[1] - Math.max(0, c.plinth)) < 0.5), 'divisores hasta la base');
   }
 });

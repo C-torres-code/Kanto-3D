@@ -162,7 +162,7 @@ export interface CabinetModule {
   builtIn?: { left?: boolean; right?: boolean; frame?: number; support?: 'lateral' | 'listones'; setback?: number; floorRail?: boolean }; // floorRail: con corredizas, sin piso: solo un travesaño al frente para los rieles // setback: lo de adentro (divisores, entrepaños, tubos…) empieza esta medida detrás del frente // support: si al lado de la pared hay entrepaños o cajones, lateral completo o listones de carga y tabla para los rieles en la pared // clóset empotrado: pared a ese lado; en vez del lateral va un marco angosto (frame mm de fondo) para las bisagras
   trunk?: {
     height: number;
-    mode?: 'corrido' | 'partido' | 'aparte' | 'frente'; // corrido: los laterales suben; partido: el piso del maletero va de lado a lado y encima siguen los marcos; aparte: caja independiente; frente: solo un travesaño al frente
+    mode?: 'corrido' | 'partido' | 'aparte' | 'caja' | 'frente'; // caja: caja completa encima con laterales de frente a fondo (sin marcos) // corrido: los laterales suben; partido: el piso del maletero va de lado a lado y encima siguen los marcos; aparte: caja independiente; frente: solo un travesaño al frente
     posts?: number; // frente en travesaño: travesaños del medio (vacío = uno por cada divisor de abajo)
     divisions?: number; // divisiones del maletero (vacío = como las columnas de abajo)
     doorType?: 'batiente' | 'corrediza' | 'abatible'; // normales, corredizas o abatibles hacia arriba (con pistón)
